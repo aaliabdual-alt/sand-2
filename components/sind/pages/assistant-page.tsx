@@ -1,0 +1,620 @@
+'use client'
+
+import { useMemo, useState, type FormEvent } from 'react'
+import {
+  ArrowDownLeft, ArrowLeft, ArrowUpRight, Bot, CalendarRange, Check,
+  CheckCircle2, CircleDollarSign, Copy, Download, FileText, Landmark,
+  Printer, Search, SendHorizontal, ShieldAlert, ShieldCheck, Sparkles,
+  Trash2, UserRound, UsersRound, WalletCards, WifiOff,
+} from 'lucide-react'
+import {
+  accountCurrency, debtStatus, formatDate, formatMoney, invoiceTotals,
+  localIsoDate, remainingDebt, transactionCurrency, transactionDelta,
+} from '@/lib/sind/calculations'
+import { exportExcel, localToday, printDocument } from '@/lib/sind/browser'
+import {
+  buildDefaultSuggestions, buildPersonReport, runOfflineAssistantQuery,
+  type OfflineAiResponse,
+} from '@/lib/sind/offline-ai'
+import type { VaultData } from '@/lib/sind/types'
+import type { ViewId } from '../view-types'
+import { Button, PageHeading, Panel, StatusBadge } from '../ui'
+
+export function AssistantPage({
+  data,
+  onNavigate,
+  onNotify,
+}: {
+  data: VaultData
+  onNavigate: (view: ViewId) => void
+  onNotify: (message: string) => void
+}) {
+  const [query, setQuery] = useState('')
+  const [quickPersonId, setQuickPersonId] = useState('')
+  const [quickFrom, setQuickFrom] = useState('')
+  const [quickTo, setQuickTo] = useState(localToday())
+  const [copiedId, setCopiedId] = useState('')
+  const [history, setHistory] = useState<OfflineAiResponse[]>(() => [
+    runOfflineAssistantQuery(data, ''),
+  ])
+
+  const activePeople = useMemo(
+    () => [...data.people].filter((p) => !p.archived).sort((a, b) => a.name.localeCompare(b.name, 'ar')),
+    [data.people],
+  )
+
+  const defaultSuggestions = useMemo(() => buildDefaultSuggestions(data), [data])
+
+  function submitQueryText(text: string) {
+    const clean = text.trim()
+    if (!clean) return
+    const response = runOfflineAssistantQuery(data, clean)
+    setHistory((prev) => [...prev, response])
+    setQuery('')
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    submitQueryText(query)
+  }
+
+  function handleQuickStatement() {
+    const person = data.people.find((p) => p.id === quickPersonId)
+    if (!person) {
+      onNotify('اختر شخصاً أولاً لاستخراج كشفه السريع.')
+      return
+    }
+    const prompt = quickFrom && quickTo
+      ? `أرسل لي بيانات وحساب الشخص ${person.name} من تاريخ ${quickFrom} إلى تاريخ ${quickTo}`
+      : quickFrom
+      ? `أرسل لي بيانات وحساب الشخص ${person.name} من تاريخ ${quickFrom} إلى تاريخ ${localToday()}`
+      : `أرسل لي بيانات وحساب الشخص ${person.name}`
+    submitQueryText(prompt)
+  }
+
+  async function copyShareText(responseId: string, text: string) {
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text)
+      } else {
+        const ta = document.createElement('textarea')
+        ta.value = text
+        ta.style.position = 'fixed'
+        ta.style.opacity = '0'
+        document.body.appendChild(ta)
+        ta.select()
+        document.execCommand('copy')
+        document.body.removeChild(ta)
+      }
+      setCopiedId(responseId)
+      onNotify('تم نسخ الكشف النصي جاهزاً للإرسال.')
+      window.setTimeout(() => setCopiedId((curr) => (curr === responseId ? '' : curr)), 2200)
+    } catch {
+      onNotify('تعذر النسخ التلقائي إلى الحافظة في هذا المتصفح.')
+    }
+  }
+
+  function exportPersonStatementExcel(response: OfflineAiResponse) {
+    const report = response.personReport
+    if (!report) return
+    const rows = report.transactions.map((tx) => ({
+      'المرجع': tx.reference ?? tx.id.slice(0, 8),
+      'التاريخ': tx.date,
+      'النوع': tx.kind,
+      'التصنيف': tx.category,
+      'الوصف': tx.description,
+      'المبلغ': tx.amount,
+      'العملة': transactionCurrency(data, tx),
+      'الأثر': transactionDelta(tx.kind, tx.amount, tx.direction),
+      'الحالة': tx.status === 'reversed' ? 'معكوسة' : 'نشطة',
+    }))
+    exportExcel(
+      `sind-person-${report.person.name}-${report.dateFrom ?? 'all'}`,
+      'كشف الشخص',
+      rows.length ? rows : [{ 'ملاحظة': 'لا توجد حركات مالية في الفترة المحددة', 'الاسم': report.person.name }],
+    )
+    onNotify('تم تصدير كشف الشخص بصيغة Excel محلياً.')
+  }
+
+  function selectAlternativePerson(personName: string, originalResponse: OfflineAiResponse) {
+    const person = data.people.find((p) => p.name === personName)
+    if (!person) return
+    const report = buildPersonReport(data, person, originalResponse.dateRange?.from, originalResponse.dateRange?.to, originalResponse.dateRange?.label)
+    const primary = report.summaries[0]
+    const balText = primary
+      ? primary.currentNetBalance > 0
+        ? `رصيده الحالي: مستحق لك عليه ${formatMoney(primary.currentNetBalance, primary.currency, data.settings.numberFormat)}`
+        : primary.currentNetBalance < 0
+        ? `رصيده الحالي: مستحق له عليك ${formatMoney(Math.abs(primary.currentNetBalance), primary.currency, data.settings.numberFormat)}`
+        : 'رصيده الحالي متصفر'
+      : ''
+
+    const next: OfflineAiResponse = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      query: `كشف حساب: ${person.name}${originalResponse.dateRange?.label ? ` (${originalResponse.dateRange.label})` : ''}`,
+      kind: 'person_statement',
+      title: `كشف حساب وبيانات: ${person.name}`,
+      summary: `${report.rangeLabel} · ${report.transactions.length} حركة و${report.debts.length} دين و${report.invoices.length} مستند${balText ? ` · ${balText}` : ''}.`,
+      dateRange: originalResponse.dateRange,
+      personReport: report,
+      createdAt: new Date().toISOString(),
+    }
+    setHistory((prev) => [...prev, next])
+  }
+
+  return (
+    <div className="page-content assistant-page">
+      <PageHeading
+        eyebrow="ذكاء اصطناعي محلي"
+        title="مساعد سند الذكي"
+        description="اطلب بيانات وحساب أي شخص بين تاريخين، أو اسأل عن الأرصدة والديون والتقارير — يعمل محلياً 100% دون إنترنت."
+        action={
+          <div className="heading-actions">
+            <span className="assistant-offline-pill">
+              <WifiOff size={14} /> يعمل أوفلاين 100%
+            </span>
+            {history.length > 1 && (
+              <Button variant="outline" size="sm" onClick={() => setHistory([runOfflineAssistantQuery(data, '')])}>
+                <Trash2 size={14} /> مسح المحادثة
+              </Button>
+            )}
+          </div>
+        }
+      />
+
+      <Panel
+        className="assistant-quick-builder"
+        title="استخراج سريع لحساب شخص خلال فترة"
+        description="أو اكتب طلبك بصيغة طبيعية في مربع المحادثة أدناه مثل: أرسل لي بيانات وحساب الشخص فلان من تاريخ كذا إلى تاريخ كذا."
+      >
+        <div className="assistant-builder-grid">
+          <label className="field">
+            <span className="field-label">الشخص</span>
+            <select
+              className="form-input"
+              value={quickPersonId}
+              onChange={(e) => setQuickPersonId(e.target.value)}
+            >
+              <option value="">اختر شخصاً ({activePeople.length})</option>
+              {activePeople.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}{p.code ? ` · ${p.code}` : ''}{p.phone ? ` · ${p.phone}` : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span className="field-label">من تاريخ</span>
+            <input className="form-input" type="date" value={quickFrom} onChange={(e) => setQuickFrom(e.target.value)} />
+          </label>
+          <label className="field">
+            <span className="field-label">إلى تاريخ</span>
+            <input className="form-input" type="date" value={quickTo} onChange={(e) => setQuickTo(e.target.value)} />
+          </label>
+          <div className="assistant-builder-action">
+            <Button onClick={handleQuickStatement} disabled={!activePeople.length}>
+              <Search size={16} /> إظهار الكشف الآن
+            </Button>
+          </div>
+        </div>
+      </Panel>
+
+      <div className="assistant-feed" aria-live="polite">
+        {history.map((item) => (
+          <div className="assistant-turn" key={item.id}>
+            {item.query && (
+              <div className="assistant-user-bubble">
+                <span>{item.query}</span>
+              </div>
+            )}
+
+            <article className="assistant-bot-card">
+              <header className="assistant-bot-header">
+                <span className="assistant-bot-avatar" aria-hidden="true">
+                  <Sparkles size={17} />
+                </span>
+                <div>
+                  <strong>{item.title}</strong>
+                  <p>{item.summary}</p>
+                </div>
+                {item.dateRange?.label && (
+                  <StatusBadge tone="info">
+                    <CalendarRange size={12} /> {item.dateRange.label}
+                  </StatusBadge>
+                )}
+              </header>
+
+              {/* Person Statement Result */}
+              {item.kind === 'person_statement' && item.personReport && (
+                <div className="assistant-report-box">
+                  <div className="assistant-person-meta">
+                    <div>
+                      <strong>{item.personReport.person.name}</strong>
+                      <small>
+                        {[
+                          item.personReport.person.code,
+                          item.personReport.person.phone,
+                          item.personReport.person.category,
+                          item.personReport.person.address,
+                        ].filter(Boolean).join(' · ') || 'سجل شخصي محلي'}
+                      </small>
+                    </div>
+                    <div className="assistant-actions-row">
+                      <Button
+                        size="sm"
+                        onClick={() => void copyShareText(item.id, item.personReport!.shareText)}
+                      >
+                        {copiedId === item.id ? <Check size={14} /> : <Copy size={14} />}
+                        {copiedId === item.id ? 'تم النسخ' : 'نسخ للإرسال'}
+                      </Button>
+                      <Button variant="outline" size="sm" onClick={() => exportPersonStatementExcel(item)}>
+                        <Download size={14} /> تصدير Excel
+                      </Button>
+                      <Button variant="outline" size="sm" onClick={printDocument}>
+                        <Printer size={14} /> طباعة
+                      </Button>
+                      <Button variant="ghost" size="sm" onClick={() => onNavigate('people')}>
+                        فتح الأشخاص <ArrowLeft size={14} />
+                      </Button>
+                    </div>
+                  </div>
+
+                  <div className="assistant-summary-grid">
+                    {item.personReport.summaries.map((s) => (
+                      <div className="assistant-currency-summary" key={s.currency}>
+                        <div className="assistant-mini-stat">
+                          <span>الرصيد الصافي ({s.currency})</span>
+                          <strong className={s.currentNetBalance > 0 ? 'text-green' : s.currentNetBalance < 0 ? 'text-danger' : ''}>
+                            {s.currentNetBalance > 0
+                              ? `لك: ${formatMoney(s.currentNetBalance, s.currency, data.settings.numberFormat)}`
+                              : s.currentNetBalance < 0
+                              ? `عليك: ${formatMoney(Math.abs(s.currentNetBalance), s.currency, data.settings.numberFormat)}`
+                              : formatMoney(0, s.currency, data.settings.numberFormat)}
+                          </strong>
+                        </div>
+                        <div className="assistant-mini-stat">
+                          <span>وارد الفترة</span>
+                          <strong>{formatMoney(s.inflow, s.currency, data.settings.numberFormat)}</strong>
+                        </div>
+                        <div className="assistant-mini-stat">
+                          <span>صادر الفترة</span>
+                          <strong>{formatMoney(s.outflow, s.currency, data.settings.numberFormat)}</strong>
+                        </div>
+                        <div className="assistant-mini-stat">
+                          <span>سدادات الفترة</span>
+                          <strong>
+                            {formatMoney(s.paymentsReceived + s.paymentsMade, s.currency, data.settings.numberFormat)}
+                          </strong>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {item.personReport.transactions.length > 0 && (
+                    <div className="assistant-sublist">
+                      <h4>الحركات المالية في الفترة ({item.personReport.transactions.length})</h4>
+                      <div className="transaction-list">
+                        {item.personReport.transactions.slice(0, 15).map((tx) => {
+                          const curr = transactionCurrency(data, tx)
+                          const delta = transactionDelta(tx.kind, tx.amount, tx.direction)
+                          const incoming = delta > 0
+                          return (
+                            <div className="transaction-row" key={tx.id}>
+                              <span className={`transaction-direction ${incoming ? 'direction-in' : 'direction-out'}`}>
+                                {incoming ? <ArrowDownLeft size={16} /> : <ArrowUpRight size={16} />}
+                              </span>
+                              <span className="transaction-copy">
+                                <strong>{tx.description || tx.category}</strong>
+                                <small>
+                                  {tx.reference ? `${tx.reference} · ` : ''}
+                                  {formatDate(tx.date, undefined, data.settings.dateFormat)}
+                                  {tx.status === 'reversed' ? ' · معكوسة بقيد تصحيحي' : ''}
+                                </small>
+                              </span>
+                              <span className={`transaction-amount ${incoming ? 'amount-in' : delta < 0 ? 'amount-out' : ''}`}>
+                                {incoming ? '+' : delta < 0 ? '−' : ''}
+                                {formatMoney(tx.amount, curr, data.settings.numberFormat)}
+                              </span>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {item.personReport.debts.length > 0 && (
+                    <div className="assistant-sublist">
+                      <h4>سجلات الديون في الفترة ({item.personReport.debts.length})</h4>
+                      <div className="assistant-debt-chips">
+                        {item.personReport.debts.map((debt) => {
+                          const curr = debt.currency ?? accountCurrency(data, debt.accountId)
+                          const rem = remainingDebt(debt)
+                          const status = debtStatus(debt, localIsoDate(new Date()))
+                          return (
+                            <div className="assistant-debt-item" key={debt.id}>
+                              <div>
+                                <strong>{debt.direction === 'receivable' ? 'دين مستحق لي' : 'دين مستحق عليّ'}</strong>
+                                <small>{formatDate(debt.date, undefined, data.settings.dateFormat)} · أصل {formatMoney(debt.originalAmount, curr, data.settings.numberFormat)}</small>
+                              </div>
+                              <StatusBadge tone={status === 'paid' ? 'success' : status === 'overdue' ? 'danger' : 'warning'}>
+                                متبقي {formatMoney(rem, curr, data.settings.numberFormat)}
+                              </StatusBadge>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {item.personReport.invoices.length > 0 && (
+                    <div className="assistant-sublist">
+                      <h4>الفواتير والسندات ({item.personReport.invoices.length})</h4>
+                      <div className="assistant-debt-chips">
+                        {item.personReport.invoices.map((inv) => (
+                          <div className="assistant-debt-item" key={inv.id}>
+                            <div>
+                              <strong>{inv.number}</strong>
+                              <small>{formatDate(inv.date, undefined, data.settings.dateFormat)}</small>
+                            </div>
+                            <StatusBadge tone={inv.status === 'paid' ? 'success' : 'warning'}>
+                              {formatMoney(invoiceTotals(inv).total, inv.currency ?? data.settings.defaultCurrency, data.settings.numberFormat)}
+                            </StatusBadge>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {item.alternativePeople && item.alternativePeople.length > 0 && (
+                    <div className="assistant-disambiguation">
+                      <span>أسماء أخرى متقاربة:</span>
+                      {item.alternativePeople.map((alt) => (
+                        <button
+                          key={alt.id}
+                          type="button"
+                          className="filter-pill"
+                          onClick={() => selectAlternativePerson(alt.name, item)}
+                        >
+                          <UserRound size={12} /> {alt.name}{alt.phone ? ` (${alt.phone})` : ''}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Person not found with helpful list */}
+              {item.kind === 'person_not_found' && item.alternativePeople && item.alternativePeople.length > 0 && (
+                <div className="assistant-disambiguation">
+                  <span>الأشخاص المسجلون حالياً:</span>
+                  {item.alternativePeople.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className="filter-pill"
+                      onClick={() => selectAlternativePerson(p.name, item)}
+                    >
+                      <UsersRound size={12} /> {p.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* Account Balances */}
+              {item.kind === 'balances' && item.accountsBreakdown && (
+                <div className="assistant-sublist">
+                  <div className="assistant-debt-chips">
+                    {item.accountsBreakdown.map(({ account, balances }) => (
+                      <div className="assistant-debt-item" key={account.id}>
+                        <div>
+                          <strong><Landmark size={14} style={{ display: 'inline', marginInlineEnd: 6 }} />{account.name}</strong>
+                          <small>{account.type === 'bank' ? 'بنكي' : account.type === 'wallet' ? 'محفظة' : account.type === 'box' ? 'صندوق' : 'نقدي'}</small>
+                        </div>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          {balances.map((b) => (
+                            <StatusBadge key={b.currency} tone={b.balance < 0 ? 'danger' : 'success'}>
+                              {formatMoney(b.balance, b.currency, data.settings.numberFormat)}
+                            </StatusBadge>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="assistant-actions-row" style={{ marginTop: 10 }}>
+                    <Button variant="outline" size="sm" onClick={() => onNavigate('accounts')}>
+                      فتح إدارة الحسابات <ArrowLeft size={14} />
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {/* Overdue Debts */}
+              {item.kind === 'overdue_debts' && item.overdueDebts && (
+                <div className="assistant-sublist">
+                  {item.overdueDebts.length > 0 && (
+                    <div className="assistant-debt-chips">
+                      {item.overdueDebts.map((d) => {
+                        const curr = d.currency ?? accountCurrency(data, d.accountId)
+                        return (
+                          <div className="assistant-debt-item" key={d.id}>
+                            <div>
+                              <strong>{d.personName}</strong>
+                              <small>استحقاق {formatDate(d.dueDate, undefined, data.settings.dateFormat)} · {d.direction === 'receivable' ? 'مستحق لك' : 'مستحق عليك'}</small>
+                            </div>
+                            <StatusBadge tone="danger">{formatMoney(remainingDebt(d), curr, data.settings.numberFormat)}</StatusBadge>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+                  <div className="assistant-actions-row" style={{ marginTop: 10 }}>
+                    <Button variant="outline" size="sm" onClick={() => onNavigate('debts')}>
+                      فتح الديون والسداد <ArrowLeft size={14} />
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {/* Period Financial Summary */}
+              {item.kind === 'period_summary' && item.periodStats && (
+                <div className="assistant-report-box">
+                  <div className="assistant-currency-summary">
+                    <div className="assistant-mini-stat">
+                      <span>إجمالي الوارد</span>
+                      <strong className="text-green">{formatMoney(item.periodStats.input, item.periodStats.currency, data.settings.numberFormat)}</strong>
+                    </div>
+                    <div className="assistant-mini-stat">
+                      <span>إجمالي الصادر</span>
+                      <strong className="text-danger">{formatMoney(item.periodStats.output, item.periodStats.currency, data.settings.numberFormat)}</strong>
+                    </div>
+                    <div className="assistant-mini-stat">
+                      <span>الصافي</span>
+                      <strong>{formatMoney(item.periodStats.net, item.periodStats.currency, data.settings.numberFormat)}</strong>
+                    </div>
+                    <div className="assistant-mini-stat">
+                      <span>عدد الحركات</span>
+                      <strong>{item.periodStats.count}</strong>
+                    </div>
+                  </div>
+                  {item.periodStats.topCategories.length > 0 && (
+                    <div className="assistant-disambiguation">
+                      <span>أبرز التصنيفات:</span>
+                      {item.periodStats.topCategories.map((c) => (
+                        <StatusBadge key={c.category} tone="neutral">
+                          {c.category}: {formatMoney(c.amount, item.periodStats!.currency, data.settings.numberFormat)}
+                        </StatusBadge>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Unpaid Invoices */}
+              {item.kind === 'unpaid_invoices' && item.unpaidInvoices && (
+                <div className="assistant-sublist">
+                  {item.unpaidInvoices.length > 0 && (
+                    <div className="assistant-debt-chips">
+                      {item.unpaidInvoices.slice(0, 12).map((inv) => (
+                        <div className="assistant-debt-item" key={inv.id}>
+                          <div>
+                            <strong>{inv.number} · {inv.customer}</strong>
+                            <small>{formatDate(inv.date, undefined, data.settings.dateFormat)}</small>
+                          </div>
+                          <StatusBadge tone="warning">
+                            {formatMoney(invoiceTotals(inv).total, inv.currency ?? data.settings.defaultCurrency, data.settings.numberFormat)}
+                          </StatusBadge>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div className="assistant-actions-row" style={{ marginTop: 10 }}>
+                    <Button variant="outline" size="sm" onClick={() => onNavigate('invoices')}>
+                      فتح الفواتير والسندات <ArrowLeft size={14} />
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {/* Integrity Audit */}
+              {item.kind === 'integrity_audit' && item.integrityReport && (
+                <div className="assistant-sublist">
+                  <div className="assistant-debt-chips">
+                    {item.integrityReport.findings.map((finding) => (
+                      <div className="assistant-debt-item" key={finding.id}>
+                        <div>
+                          <strong>
+                            {finding.severity === 'ok'
+                              ? <CheckCircle2 size={14} style={{ display: 'inline', marginInlineEnd: 6 }} />
+                              : <ShieldAlert size={14} style={{ display: 'inline', marginInlineEnd: 6 }} />}
+                            {finding.title}
+                          </strong>
+                          <small>{finding.detail}</small>
+                        </div>
+                        <StatusBadge tone={finding.severity === 'ok' ? 'success' : finding.severity === 'error' ? 'danger' : 'warning'}>
+                          {finding.severity === 'ok' ? 'سليم' : finding.severity === 'error' ? 'تعارض' : 'تنبيه'}
+                        </StatusBadge>
+                      </div>
+                    ))}
+                  </div>
+                  {!item.integrityReport.healthy && (
+                    <div className="assistant-actions-row" style={{ marginTop: 10 }}>
+                      <Button variant="outline" size="sm" onClick={() => onNavigate('settings')}>
+                        <ShieldCheck size={14} /> الانتقال للإصلاح التلقائي
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* General Search Results */}
+              {item.kind === 'search_results' && item.searchResults && item.searchResults.length > 0 && (
+                <div className="assistant-sublist">
+                  {item.searchResults.slice(0, 12).map((res) => (
+                    <button
+                      type="button"
+                      className="search-result"
+                      key={`${res.entityType}-${res.id}`}
+                      onClick={() => onNavigate(res.view)}
+                    >
+                      <span className="search-result-icon">
+                        {res.view === 'people' ? <UsersRound size={16} /> : res.view === 'debts' ? <CircleDollarSign size={16} /> : res.view === 'invoices' ? <FileText size={16} /> : <WalletCards size={16} />}
+                      </span>
+                      <span className="search-result-copy">
+                        <strong>{res.title}</strong>
+                        <small>{res.kindLabel} · {res.detail}</small>
+                      </span>
+                      {res.amount !== undefined && (
+                        <strong className="search-result-amount">
+                          {formatMoney(res.amount, res.currency ?? data.settings.defaultCurrency, data.settings.numberFormat)}
+                        </strong>
+                      )}
+                      <ArrowLeft size={14} />
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* Clickable suggestions */}
+              {item.suggestions && item.suggestions.length > 0 && (
+                <div className="assistant-suggestions">
+                  {item.suggestions.map((suggestion) => (
+                    <button
+                      type="button"
+                      key={suggestion}
+                      className="assistant-suggestion-chip"
+                      onClick={() => submitQueryText(suggestion)}
+                    >
+                      <Bot size={13} /> {suggestion}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </article>
+          </div>
+        ))}
+      </div>
+
+      <form className="assistant-composer" onSubmit={handleSubmit}>
+        <div className="assistant-composer-chips">
+          {defaultSuggestions.slice(0, 3).map((s) => (
+            <button type="button" key={s} className="filter-pill" onClick={() => submitQueryText(s)}>
+              {s}
+            </button>
+          ))}
+        </div>
+        <div className="assistant-input-row">
+          <input
+            className="form-input"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="مثال: أرسل لي بيانات وحساب الشخص أحمد محمد من تاريخ 2026-01-01 إلى تاريخ 2026-12-08"
+            aria-label="اسأل مساعد سند الذكي"
+          />
+          <Button type="submit" disabled={!query.trim()}>
+            <SendHorizontal size={16} /> تنفيذ
+          </Button>
+        </div>
+      </form>
+    </div>
+  )
+}

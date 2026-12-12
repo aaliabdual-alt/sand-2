@@ -1,0 +1,23 @@
+/** @type {import('next').NextConfig} */
+const nextConfig = {
+  output: 'standalone',
+  trailingSlash: true,
+  images: { unoptimized: true },
+  allowedDevOrigins: [
+    '**.run.app',
+    '**.europe-west2.run.app',
+    'ais-dev-s6obwfkuvflbee7ofics42-503880579866.europe-west2.run.app',
+    'ais-pre-s6obwfkuvflbee7ofics42-503880579866.europe-west2.run.app',
+    'aistudio.google.com',
+    '**.google.com',
+    '**.googleusercontent.com',
+    '**.googlers.com',
+    'localhost',
+    '127.0.0.1',
+  ],
+  experimental: {
+    agentUpgrade: 'security',
+  },
+}
+
+export default nextConfig

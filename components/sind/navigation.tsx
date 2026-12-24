@@ -1,31 +1,59 @@
 'use client'
 
-import { useState } from 'react'
 import {
-  Activity, BadgeDollarSign, BarChart3, BellRing, Bot, FileText, FolderArchive,
-  Landmark, Layers, LayoutGrid, LockKeyhole, LogOut, Moon, MoreHorizontal, NotebookPen,
-  PanelLeftClose, PanelLeftOpen, PlusCircle, Search, Settings, ShieldCheck,
-  SlidersHorizontal, Sun, TableProperties, Users,
+  Activity,
+  BadgeDollarSign,
+  BarChart3,
+  BellRing,
+  Bot,
+  Briefcase,
+  ChevronRight,
+  FileText,
+  FolderArchive,
+  Home,
+  Landmark,
+  Layers,
+  List,
+  LockKeyhole,
+  LogOut,
+  Moon,
+  NotebookPen,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+  PlusCircle,
+  Search,
+  Settings,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sun,
+  TableProperties,
+  User,
+  Users,
 } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { DuoBell, DuoMoon, DuoSearch, DuoSun } from './duotone-icons'
 import type { ViewId } from './view-types'
 import { BrandMark, IconButton } from './ui'
 
 export const navigationItems: { id: ViewId; label: string; icon: ReactNode; group: string }[] = [
-  { id: 'home', label: 'الرئيسية', icon: <LayoutGrid size={18} />, group: 'نظرة عامة' },
-  { id: 'assistant', label: 'المساعد الذكي', icon: <Bot size={18} />, group: 'نظرة عامة' },
+  { id: 'home', label: 'الرئيسية', icon: <Home size={18} />, group: 'الأقسام الرئيسية' },
+  { id: 'services', label: 'الخدمات', icon: <Briefcase size={18} />, group: 'الأقسام الرئيسية' },
+  { id: 'reports', label: 'التقارير', icon: <List size={18} />, group: 'الأقسام الرئيسية' },
+  { id: 'profile', label: 'الملف', icon: <User size={18} />, group: 'الأقسام الرئيسية' },
+  { id: 'assistant', label: 'المساعد الذكي', icon: <Bot size={18} />, group: 'الأموال والحسابات' },
   { id: 'accounts', label: 'الحسابات والمحافظ', icon: <Landmark size={18} />, group: 'الأموال والحسابات' },
   { id: 'batch', label: 'التسجيل المتعدد والجرد', icon: <Layers size={18} />, group: 'الأموال والحسابات' },
   { id: 'transactions', label: 'الحركات المالية', icon: <Activity size={18} />, group: 'الأموال والحسابات' },
   { id: 'debts', label: 'الديون والسداد', icon: <BadgeDollarSign size={18} />, group: 'الأموال والحسابات' },
   { id: 'people', label: 'الأشخاص والحسابات', icon: <Users size={18} />, group: 'الأموال والحسابات' },
-  { id: 'invoices', label: 'الفواتير والسندات', icon: <FileText size={18} />, group: 'المستندات والتقارير' },
-  { id: 'reports', label: 'التقارير والتحليل', icon: <BarChart3 size={18} />, group: 'المستندات والتقارير' },
-  { id: 'tables', label: 'الجداول المخصصة', icon: <TableProperties size={18} />, group: 'المستندات والتقارير' },
-  { id: 'notes', label: 'الملاحظات المالية', icon: <NotebookPen size={18} />, group: 'المستندات والتقارير' },
-  { id: 'documents', label: 'الملفات والمستندات', icon: <FolderArchive size={18} />, group: 'المستندات والتقارير' },
-  { id: 'reminders', label: 'المواعيد والتنبيهات', icon: <BellRing size={18} />, group: 'المتابعة والنظام' },
-  { id: 'settings', label: 'الإعدادات والأمان', icon: <Settings size={18} />, group: 'المتابعة والنظام' },
+  { id: 'invoices', label: 'الفواتير والسندات', icon: <FileText size={18} />, group: 'المستندات والتحليل' },
+  { id: 'analytics', label: 'التحليلات البيانية', icon: <BarChart3 size={18} />, group: 'المستندات والتحليل' },
+  { id: 'tables', label: 'الجداول المخصصة', icon: <TableProperties size={18} />, group: 'المستندات والتحليل' },
+  { id: 'notes', label: 'الملاحظات المالية', icon: <NotebookPen size={18} />, group: 'المستندات والتحليل' },
+  { id: 'documents', label: 'الملفات والمستندات', icon: <FolderArchive size={18} />, group: 'المستندات والتحليل' },
+  { id: 'reminders', label: 'المواعيد والتنبيهات', icon: <BellRing size={18} />, group: 'النظام والأمان' },
+  { id: 'settings', label: 'الإعدادات والأمان', icon: <Settings size={18} />, group: 'النظام والأمان' },
 ]
 
 export function Sidebar({
@@ -117,9 +145,11 @@ export function Topbar({
   onThemeToggle,
   onCreate,
   onNotificationClick,
+  onBackHome,
   hasPin,
   onQuickPinLock,
   overdueCount,
+  hideOnMobileHub,
 }: {
   title: string
   theme: 'light' | 'dark'
@@ -130,122 +160,190 @@ export function Topbar({
   onThemeToggle: () => void
   onCreate: () => void
   onNotificationClick: () => void
+  onBackHome?: () => void
   hasPin?: boolean
   onQuickPinLock?: () => void
   overdueCount: number
+  hideOnMobileHub?: boolean
 }) {
   return (
-    <header className="topbar">
-      <div className="mobile-brand brand-lockup">
-        <BrandMark />
-        <span className="brand-name">سند</span>
-      </div>
-      <div className="topbar-title">
-        <span className="eyebrow">مساحتك المالية</span>
-        <strong>{title}</strong>
-      </div>
-      <div className="global-search-group">
-        <label className="global-search">
-          <span className="sr-only">بحث شامل</span>
-          <Search size={16} className="search-symbol-icon" />
-          <input
-            value={query}
-            onChange={(event) => onQueryChange(event.target.value)}
-            placeholder="ابحث عن شخص، مبلغ، فاتورة..."
-          />
-          <kbd>⌘ K</kbd>
-        </label>
-        <IconButton label="بحث متقدم ومفصل" onClick={onOpenAdvancedSearch}>
-          <SlidersHorizontal size={17} />
-        </IconButton>
-      </div>
-      <div className="topbar-actions">
-        <button className="button button-secondary topbar-add" type="button" onClick={onOpenAssistant} title="المساعد الذكي أوفلاين">
-          <Bot size={16} /> <span>المساعد الذكي</span>
-        </button>
-        <button className="button button-primary topbar-add" type="button" onClick={onCreate}>
-          <PlusCircle size={17} /> <span>إضافة جديدة</span>
-        </button>
-        {hasPin && onQuickPinLock && (
-          <IconButton label="قفل سريع بالرمز (PIN)" onClick={onQuickPinLock}>
-            <LockKeyhole size={18} />
+    <>
+      {/* New clean mobile subpage header (replaces old crowded mobile topbar) */}
+      {!hideOnMobileHub && (
+        <header className="fintech-mobile-topbar">
+          <div className="fintech-mobile-topbar-start">
+            {onBackHome && (
+              <button
+                type="button"
+                className="fintech-icon-square"
+                onClick={onBackHome}
+                aria-label="العودة إلى الرئيسية"
+                title="الرئيسية"
+              >
+                <ChevronRight size={20} strokeWidth={2.2} />
+              </button>
+            )}
+            <strong className="fintech-mobile-topbar-title">{title}</strong>
+          </div>
+          <div className="fintech-home-header-actions">
+            <button
+              type="button"
+              className="fintech-icon-square"
+              onClick={onThemeToggle}
+              aria-label={theme === 'dark' ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي'}
+              title={theme === 'dark' ? 'الوضع النهاري' : 'الوضع الليلي'}
+            >
+              {theme === 'dark' ? <DuoSun size={21} /> : <DuoMoon size={21} />}
+            </button>
+            <button
+              type="button"
+              className="fintech-icon-square"
+              onClick={onOpenAdvancedSearch}
+              aria-label="البحث الشامل"
+              title="بحث شامل"
+            >
+              <DuoSearch size={20} />
+            </button>
+            <button
+              type="button"
+              className="fintech-icon-square fintech-icon-square-bell"
+              onClick={onNotificationClick}
+              aria-label={`التنبيهات${overdueCount ? `، ${overdueCount} متأخرة` : ''}`}
+              title="التنبيهات"
+            >
+              <DuoBell size={21} />
+              {overdueCount > 0 && <span className="fintech-bell-badge">{overdueCount}</span>}
+            </button>
+          </div>
+        </header>
+      )}
+
+      {/* Desktop topbar only */}
+      <header className="topbar topbar-desktop-only">
+        <div className="topbar-title">
+          <span className="eyebrow">مساحتك المالية</span>
+          <strong>{title}</strong>
+        </div>
+        <div className="global-search-group">
+          <label className="global-search">
+            <span className="sr-only">بحث شامل</span>
+            <Search size={16} className="search-symbol-icon" />
+            <input
+              value={query}
+              onChange={(event) => onQueryChange(event.target.value)}
+              placeholder="ابحث عن شخص، مبلغ، فاتورة..."
+            />
+            <kbd>⌘ K</kbd>
+          </label>
+          <IconButton label="بحث متقدم ومفصل" onClick={onOpenAdvancedSearch}>
+            <SlidersHorizontal size={17} />
           </IconButton>
-        )}
-        <IconButton label={theme === 'dark' ? 'تفعيل الوضع الفاتح' : 'تفعيل الوضع الداكن'} onClick={onThemeToggle}>
-          {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
-        </IconButton>
-        <button
-          className="notification-button"
-          type="button"
-          onClick={onNotificationClick}
-          aria-label={`المواعيد والتنبيهات${overdueCount ? `، ${overdueCount} متأخرة` : ''}`}
-        >
-          <BellRing size={18} />
-          {overdueCount > 0 && <span className="notification-dot">{overdueCount}</span>}
-        </button>
-      </div>
-    </header>
+        </div>
+        <div className="topbar-actions">
+          <button className="button button-secondary topbar-add" type="button" onClick={onOpenAssistant} title="المساعد الذكي أوفلاين">
+            <Bot size={16} /> <span>المساعد الذكي</span>
+          </button>
+          <button className="button button-primary topbar-add" type="button" onClick={onCreate}>
+            <PlusCircle size={17} /> <span>إضافة جديدة</span>
+          </button>
+          {hasPin && onQuickPinLock && (
+            <IconButton label="قفل سريع بالرمز (PIN)" onClick={onQuickPinLock}>
+              <LockKeyhole size={18} />
+            </IconButton>
+          )}
+          <IconButton label={theme === 'dark' ? 'تفعيل الوضع الفاتح' : 'تفعيل الوضع الداكن'} onClick={onThemeToggle}>
+            {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+          </IconButton>
+          <button
+            className="notification-button"
+            type="button"
+            onClick={onNotificationClick}
+            aria-label={`المواعيد والتنبيهات${overdueCount ? `، ${overdueCount} متأخرة` : ''}`}
+          >
+            <BellRing size={18} />
+            {overdueCount > 0 && <span className="notification-dot">{overdueCount}</span>}
+          </button>
+        </div>
+      </header>
+    </>
   )
 }
 
-export function MobileNavigation({ active, onNavigate }: { active: ViewId; onNavigate: (view: ViewId) => void }) {
-  const [openMore, setOpenMore] = useState(false)
-  const mainItems: ViewId[] = ['home', 'accounts', 'transactions', 'debts']
-  const moreItems: ViewId[] = ['batch', 'assistant', 'people', 'invoices', 'reports', 'reminders', 'notes', 'tables', 'documents', 'settings']
+export function MobileNavigation({
+  active,
+  onNavigate,
+  onOpenQuickCreate,
+}: {
+  active: ViewId
+  onNavigate: (view: ViewId) => void
+  onOpenQuickCreate: () => void
+}) {
+  const isServicesActive =
+    active === 'services' ||
+    active === 'accounts' ||
+    active === 'debts' ||
+    active === 'batch' ||
+    active === 'invoices' ||
+    active === 'people' ||
+    active === 'notes' ||
+    active === 'tables' ||
+    active === 'documents' ||
+    active === 'assistant'
+  const isReportsActive = active === 'reports' || active === 'analytics' || active === 'transactions'
+  const isProfileActive = active === 'profile' || active === 'settings' || active === 'reminders'
+
   return (
-    <>
-      {openMore && (
-        <div className="mobile-more-menu" role="dialog" aria-label="صفحات إضافية">
-          {moreItems.map((id) => {
-            const item = navigationItems.find((entry) => entry.id === id)!
-            return (
-              <button
-                type="button"
-                key={id}
-                className={active === id ? 'mobile-more-active' : ''}
-                onClick={() => {
-                  onNavigate(id)
-                  setOpenMore(false)
-                }}
-              >
-                {item.icon}
-                <span>{item.label}</span>
-              </button>
-            )
-          })}
-        </div>
-      )}
-      <nav className="mobile-nav" aria-label="التنقل السفلي">
-        {mainItems.map((id) => {
-          const item = navigationItems.find((entry) => entry.id === id)!
-          const shortLabel =
-            id === 'transactions' ? 'الحركات' : id === 'accounts' ? 'الحسابات' : id === 'debts' ? 'الديون' : item.label
-          return (
-            <button
-              type="button"
-              key={id}
-              className={active === id ? 'mobile-nav-active' : ''}
-              onClick={() => {
-                setOpenMore(false)
-                onNavigate(id)
-              }}
-              aria-current={active === id ? 'page' : undefined}
-            >
-              {item.icon}
-              <span>{shortLabel}</span>
-            </button>
-          )
-        })}
+    <nav className="mobile-dock" aria-label="التنقل السفلي">
+      <button
+        type="button"
+        className={`mobile-dock-item ${active === 'home' ? 'active' : ''}`}
+        onClick={() => onNavigate('home')}
+        aria-current={active === 'home' ? 'page' : undefined}
+      >
+        <Home size={22} strokeWidth={active === 'home' ? 2.4 : 2} />
+        <span>الرئيسية</span>
+      </button>
+
+      <button
+        type="button"
+        className={`mobile-dock-item ${isServicesActive ? 'active' : ''}`}
+        onClick={() => onNavigate('services')}
+        aria-current={active === 'services' ? 'page' : undefined}
+      >
+        <Briefcase size={22} strokeWidth={isServicesActive ? 2.4 : 2} />
+        <span>الخدمات</span>
+      </button>
+
+      <div className="mobile-dock-fab-slot">
         <button
           type="button"
-          className={openMore || moreItems.includes(active) ? 'mobile-nav-active' : ''}
-          onClick={() => setOpenMore((value) => !value)}
-          aria-expanded={openMore}
+          className="mobile-dock-fab"
+          onClick={onOpenQuickCreate}
+          aria-label="إضافة عملية جديدة"
         >
-          <MoreHorizontal size={19} />
-          <span>المزيد</span>
+          <Plus size={25} strokeWidth={2.5} />
         </button>
-      </nav>
-    </>
+      </div>
+
+      <button
+        type="button"
+        className={`mobile-dock-item ${isReportsActive ? 'active' : ''}`}
+        onClick={() => onNavigate('reports')}
+        aria-current={active === 'reports' ? 'page' : undefined}
+      >
+        <List size={22} strokeWidth={isReportsActive ? 2.4 : 2} />
+        <span>التقارير</span>
+      </button>
+
+      <button
+        type="button"
+        className={`mobile-dock-item ${isProfileActive ? 'active' : ''}`}
+        onClick={() => onNavigate('profile')}
+        aria-current={active === 'profile' ? 'page' : undefined}
+      >
+        <User size={22} strokeWidth={isProfileActive ? 2.4 : 2} />
+        <span>الملف</span>
+      </button>
+    </nav>
   )
 }

@@ -11,7 +11,7 @@ const ts = require('typescript')
 const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'sind-tests-'))
 
 async function loadLibModule() {
-  const modules = ['types', 'crypto', 'calculations', 'integrity', 'search', 'offline-ai', 'invoice-pdf']
+  const modules = ['types', 'crypto', 'calculations', 'integrity', 'search', 'offline-ai', 'invoice-pdf', 'batch']
   for (const name of modules) {
     const source = await readFile(path.resolve(`lib/sind/${name}.ts`), 'utf8')
     const result = ts.transpileModule(source, {
@@ -41,6 +41,7 @@ async function loadLibModule() {
     search: require(path.join(tmpDir, 'search.cjs')),
     offlineAi: require(path.join(tmpDir, 'offline-ai.cjs')),
     invoicePdf: require(path.join(tmpDir, 'invoice-pdf.cjs')),
+    batch: require(path.join(tmpDir, 'batch.cjs')),
   }
 }
 
@@ -445,6 +446,229 @@ describe('SIND Financial Core — Smart People, Accounting, Crypto & Integrity',
       const objHeader = `${idx + 1} 0 obj`
       assert.equal(pdfText.slice(byteOffset, byteOffset + objHeader.length), objHeader, `object ${idx + 1} xref offset must match byte position`)
     })
+  })
+
+  it('19. applyBatchEntries records mixed expenses, incomes, and debts with per-row custom dates', () => {
+    const vault = sind.types.createEmptyVault('سند متعدد', 'batch')
+    const accId = vault.accounts[0].id
+    vault.accounts[0].openingBalance = 10000
+    vault.accounts[0].openingBalances = { YER: 10000 }
+
+    const summary = sind.batch.applyBatchEntries(vault, [
+      {
+        entryType: 'income',
+        accountId: accId,
+        currency: 'YER',
+        amount: 5000,
+        date: '2026-07-01',
+        time: '09:00',
+        category: 'مبيعات',
+        description: 'مبيعات صباحية',
+        method: 'cash',
+      },
+      {
+        entryType: 'expense',
+        accountId: accId,
+        currency: 'YER',
+        amount: 1500,
+        date: '2026-07-02',
+        time: '11:30',
+        category: 'إيجار',
+        description: 'مصروف يومي',
+        method: 'cash',
+      },
+      {
+        entryType: 'debt-receivable',
+        accountId: accId,
+        currency: 'YER',
+        amount: 2000,
+        date: '2026-07-03',
+        time: '14:00',
+        dueDate: '2026-07-20',
+        category: 'إقراض',
+        description: 'بضاعة بالآجل',
+        method: 'credit',
+        personName: 'سالم بن علي',
+      },
+      {
+        entryType: 'debt-payable',
+        accountId: accId,
+        currency: 'YER',
+        amount: 1000,
+        date: '2026-07-04',
+        time: '16:15',
+        category: 'اقتراض',
+        description: 'توريد آجل',
+        method: 'credit',
+        personName: 'مورد الجملة',
+      },
+    ])
+
+    assert.equal(summary.savedCount, 4)
+    assert.equal(summary.createdTransactions, 4)
+    assert.equal(summary.createdDebts, 2)
+    assert.equal(summary.createdPeople, 2)
+    // 10000 + 5000 - 1500 - 2000 + 1000 = 12500
+    assert.equal(sind.calc.currentBalance(vault, 'YER'), 12500)
+    const totals = sind.calc.debtTotals(vault, 'YER')
+    assert.equal(totals.receivable, 2000)
+    assert.equal(totals.payable, 1000)
+  })
+
+  it('20. applyDebtUpdate updates unpaid debt atomically and applyDebtDeletion rejects paid debts', () => {
+    const vault = sind.types.createEmptyVault('تعديل الديون', 'debt-edit')
+    const accId = vault.accounts[0].id
+    vault.accounts[0].openingBalance = 8000
+    vault.accounts[0].openingBalances = { YER: 8000 }
+
+    sind.batch.applyBatchEntries(vault, [
+      {
+        entryType: 'debt-receivable',
+        accountId: accId,
+        currency: 'YER',
+        amount: 2000,
+        date: '2026-08-01',
+        time: '10:00',
+        category: 'إقراض',
+        description: 'دين أولي',
+        method: 'cash',
+        personName: 'ناصر',
+      },
+    ])
+
+    const debt = vault.debts[0]
+    assert.equal(sind.calc.currentBalance(vault, 'YER'), 6000)
+
+    // Update date, amount, and direction on unpaid debt
+    sind.batch.applyDebtUpdate(vault, {
+      ...debt,
+      date: '2026-08-05',
+      originalAmount: 3000,
+      direction: 'payable',
+      note: 'تم تعديل المبلغ والاتجاه',
+    })
+
+    const updatedDebt = vault.debts[0]
+    const linkedTx = vault.transactions.find((t) => t.debtId === updatedDebt.id)
+    assert.equal(updatedDebt.date, '2026-08-05')
+    assert.equal(updatedDebt.originalAmount, 3000)
+    assert.equal(updatedDebt.direction, 'payable')
+    assert.equal(linkedTx.date, '2026-08-05')
+    assert.equal(linkedTx.amount, 3000)
+    assert.equal(linkedTx.kind, 'debt-in')
+    assert.equal(sind.calc.currentBalance(vault, 'YER'), 11000)
+
+    // Deleting unpaid debt removes both debt and linked transaction and restores balance
+    sind.batch.applyDebtDeletion(vault, updatedDebt.id)
+    assert.equal(vault.debts.length, 0)
+    assert.equal(vault.transactions.length, 0)
+    assert.equal(sind.calc.currentBalance(vault, 'YER'), 8000)
+
+    // Add a debt with an active payment and verify deletion is rejected
+    sind.batch.applyBatchEntries(vault, [
+      {
+        entryType: 'debt-receivable',
+        accountId: accId,
+        currency: 'YER',
+        amount: 1500,
+        date: '2026-08-10',
+        time: '12:00',
+        category: 'إقراض',
+        description: 'دين مسدد جزئياً',
+        method: 'cash',
+        personName: 'فهد',
+      },
+    ])
+    vault.debts[0].payments.push({
+      id: 'pay-block',
+      amount: 500,
+      date: '2026-08-11',
+      note: 'دفعة',
+      accountId: accId,
+      transactionId: 'tx-pay-block',
+    })
+    assert.throws(() => sind.batch.applyDebtDeletion(vault, vault.debts[0].id))
+  })
+
+  it('21. collectOperationsInDateRange filters strictly and buildDateRangeInvoice creates accurate invoice lines', () => {
+    const vault = sind.types.createEmptyVault('فواتير الفترة', 'range-inv')
+    const accId = vault.accounts[0].id
+
+    sind.batch.applyBatchEntries(vault, [
+      {
+        entryType: 'income',
+        accountId: accId,
+        currency: 'YER',
+        amount: 1000,
+        date: '2026-09-01',
+        time: '09:00',
+        category: 'مبيعات',
+        description: 'عملية قبل الفترة',
+        method: 'cash',
+      },
+      {
+        entryType: 'income',
+        accountId: accId,
+        currency: 'YER',
+        amount: 2500,
+        date: '2026-09-10',
+        time: '10:00',
+        category: 'مبيعات',
+        description: 'بيع بضاعة',
+        method: 'cash',
+        personName: 'عميل أول',
+      },
+      {
+        entryType: 'expense',
+        accountId: accId,
+        currency: 'YER',
+        amount: 750,
+        date: '2026-09-15',
+        time: '14:00',
+        category: 'شحن',
+        description: 'نقل بضاعة',
+        method: 'cash',
+      },
+      {
+        entryType: 'income',
+        accountId: accId,
+        currency: 'YER',
+        amount: 4000,
+        date: '2026-09-25',
+        time: '16:00',
+        category: 'مبيعات',
+        description: 'عملية بعد الفترة',
+        method: 'cash',
+      },
+    ])
+
+    const ops = sind.batch.collectOperationsInDateRange(vault, {
+      dateFrom: '2026-09-05',
+      dateTo: '2026-09-20',
+      currency: 'YER',
+    })
+    assert.equal(ops.length, 2)
+    assert.equal(ops[0].date, '2026-09-10')
+    assert.equal(ops[1].date, '2026-09-15')
+
+    const invoice = sind.batch.buildDateRangeInvoice(vault, {
+      operations: ops,
+      dateFrom: '2026-09-05',
+      dateTo: '2026-09-20',
+      documentType: 'sales',
+      customer: 'عميل أول',
+      accountId: accId,
+      currency: 'YER',
+      accent: 'rose',
+      notes: 'كشف مفصل',
+    })
+    assert.equal(invoice.lines.length, 2)
+    assert.equal(invoice.accent, 'rose')
+    assert.equal(invoice.currency, 'YER')
+    const totals = sind.calc.invoiceTotals(invoice)
+    assert.equal(totals.total, 3250)
+    assert.ok(invoice.notes.includes('2026-09-05'))
+    assert.ok(invoice.notes.includes('2026-09-20'))
   })
 })
 

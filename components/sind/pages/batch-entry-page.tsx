@@ -401,7 +401,7 @@ export function BatchEntryPage({
       setEditingDebt(debt)
       setDebtForm({
         direction: debt.direction,
-        accountId: debt.accountId,
+        accountId: debt.accountId ?? data.accounts[0]?.id ?? '',
         currency: debt.currency ?? data.settings.defaultCurrency,
         originalAmount: String(debt.originalAmount),
         date: debt.date,

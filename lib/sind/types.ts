@@ -270,6 +270,7 @@ export interface SindSettings {
   dateFormat: DateFormat
   openingBalance: number
   theme: ThemeMode
+  themePreference?: 'light' | 'dark' | 'auto'
   incomeCategories: string[]
   expenseCategories: string[]
   remindersEnabled: boolean
@@ -383,14 +384,14 @@ export function createEmptyVault(displayName: string, username: string): VaultDa
       remindersEnabled: true,
       nextInvoiceNumber: 1,
       invoicePrefix: 'SND',
-      invoiceAccent: 'green',
+      invoiceAccent: 'rose',
       fontScale: 'normal',
-      accentTheme: 'emerald',
+      accentTheme: 'rose',
       autoLockMinutes: 0,
       thermalPrintWidth: 'a4',
       savedSearches: [],
     },
-    accounts: [{ id: safeUuid(), name: 'الصندوق الرئيسي', type: 'cash', currency: 'YER', currencies: ['YER'], openingBalance: 0, openingBalances: { YER: 0 }, color: '#145c45', order: 0, hidden: false, archived: false, createdAt: now, updatedAt: now }],
+    accounts: [{ id: safeUuid(), name: 'حساب ريال يمني', type: 'cash', currency: 'YER', currencies: ['YER'], openingBalance: 0, openingBalances: { YER: 0 }, color: '#d60f32', order: 0, hidden: false, archived: false, createdAt: now, updatedAt: now }],
     people: [],
     debts: [],
     transactions: [],
@@ -490,7 +491,7 @@ export function migrateVaultData(value: PersistedVaultData): VaultData {
       remindersEnabled: value.settings.remindersEnabled !== false,
       nextInvoiceNumber: Number.isInteger(value.settings.nextInvoiceNumber) && value.settings.nextInvoiceNumber > 0 ? value.settings.nextInvoiceNumber : 1,
       fontScale: value.settings.fontScale || 'normal',
-      accentTheme: value.settings.accentTheme || 'emerald',
+      accentTheme: value.settings.accentTheme || 'rose',
       autoLockMinutes: Number.isFinite(value.settings.autoLockMinutes) ? value.settings.autoLockMinutes : 0,
       thermalPrintWidth: value.settings.thermalPrintWidth || 'a4',
       savedSearches: Array.isArray(value.settings.savedSearches) ? value.settings.savedSearches : [],

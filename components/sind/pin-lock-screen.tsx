@@ -50,7 +50,7 @@ export function PinLockScreen({
   return (
     <main
       className={`pin-lock-screen ${session.data.settings.theme === 'dark' ? 'theme-dark' : ''}`}
-      data-accent={session.data.settings.accentTheme ?? 'emerald'}
+      data-accent={session.data.settings.accentTheme ?? 'rose'}
       style={customAccentStyle(session.data.settings.accentTheme, session.data.settings.customAccentColor, session.data.settings.theme)}
       dir="rtl"
     >

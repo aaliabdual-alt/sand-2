@@ -2,6 +2,9 @@ import type { CSSProperties } from 'react'
 import type { AppAccentTheme, ThemeMode } from './types'
 
 export const ACCOUNT_PRESET_COLORS = [
+  { name: 'أزرق داكن', value: '#0a1f4c' },
+  { name: 'أحمر قرمزي', value: '#c8102e' },
+  { name: 'فحمي أنيق', value: '#22252a' },
   { name: 'أخضر سند', value: '#145c45' },
   { name: 'زمردي', value: '#059669' },
   { name: 'نعناعي داكن', value: '#047857' },
@@ -15,21 +18,20 @@ export const ACCOUNT_PRESET_COLORS = [
   { name: 'بنفسجي ملكي', value: '#7c3aed' },
   { name: 'أرجواني داكن', value: '#885474' },
   { name: 'توتي عميق', value: '#9d174d' },
-  { name: 'قرمزي', value: '#be123c' },
+  { name: 'قرمزي داكن', value: '#9f1239' },
   { name: 'نحاسي', value: '#a8623e' },
   { name: 'كهرماني', value: '#b45309' },
   { name: 'زيتوني', value: '#4d7c0f' },
-  { name: 'أردوازي', value: '#334155' },
 ] as const
 
 export const APP_ACCENT_THEMES: { value: Exclude<AppAccentTheme, 'custom'>; label: string; color: string }[] = [
+  { value: 'rose', label: 'القرمزي (الرسمي)', color: '#c8102e' },
+  { value: 'ocean', label: 'الأزرق التنفيذي', color: '#0a1f4c' },
+  { value: 'slate', label: 'الفحمي الداكن', color: '#22252a' },
   { value: 'emerald', label: 'الزمردي الحديث', color: '#059669' },
-  { value: 'ocean', label: 'الأزرق التنفيذي', color: '#2563eb' },
   { value: 'teal', label: 'الفيروزي الهادئ', color: '#0d9488' },
   { value: 'indigo', label: 'النيلي العميق', color: '#4f46e5' },
   { value: 'violet', label: 'البنفسجي الملكي', color: '#7c3aed' },
-  { value: 'rose', label: 'القرمزي الأنيق', color: '#e11d48' },
-  { value: 'slate', label: 'الأردوازي الداكن', color: '#334155' },
   { value: 'amber', label: 'العنبر الملكي', color: '#b45309' },
 ]
 

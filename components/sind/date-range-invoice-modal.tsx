@@ -18,8 +18,8 @@ import {
 } from '@/lib/sind/batch'
 import { renderInvoicePdf, triggerBlobDownload } from '@/lib/sind/invoice-pdf'
 import { exportExcel, localToday } from '@/lib/sind/browser'
-import { PersonPicker } from '../person-picker'
-import { AmountWordsHint, Button, EmptyState, Field, Modal, StatusBadge } from '../ui'
+import { PersonPicker } from './person-picker'
+import { AmountWordsHint, Button, EmptyState, Field, Modal, StatusBadge } from './ui'
 
 const documentTypeLabels: Record<InvoiceDocumentType, string> = {
   sales: 'فاتورة مبيعات',

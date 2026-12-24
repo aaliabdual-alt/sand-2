@@ -19,6 +19,7 @@ import { fileToAttachment } from '@/lib/sind/browser'
 import { hashPin } from '@/lib/sind/crypto'
 import { runIntegrityAudit } from '@/lib/sind/integrity'
 import { Button, Field, Modal, Panel, StatusBadge } from '../ui'
+import { ThemePickerModal, type ThemePreference } from '../theme-picker-modal'
 
 const invoiceAccents: { value: InvoiceAccent; label: string; color: string }[] = [
   { value: 'green', label: 'أخضر', color: '#104b38' },
@@ -61,8 +62,10 @@ export function SettingsPage({
   const [invoicePrefix, setInvoicePrefix] = useState(session.data.settings.invoicePrefix)
   const [invoiceAccent, setInvoiceAccent] = useState<InvoiceAccent>(session.data.settings.invoiceAccent)
   const [theme, setTheme] = useState(session.data.settings.theme)
-  const [accentTheme, setAccentTheme] = useState<AppAccentTheme>(session.data.settings.accentTheme ?? 'emerald')
-  const [customAccentColor, setCustomAccentColor] = useState(session.data.settings.customAccentColor ?? '#0d9488')
+  const [themePreference, setThemePreference] = useState<ThemePreference>(session.data.settings.themePreference ?? session.data.settings.theme)
+  const [themePickerOpen, setThemePickerOpen] = useState(false)
+  const [accentTheme, setAccentTheme] = useState<AppAccentTheme>(session.data.settings.accentTheme ?? 'rose')
+  const [customAccentColor, setCustomAccentColor] = useState(session.data.settings.customAccentColor ?? '#dc0a32')
   const [fontScale, setFontScale] = useState<FontScale>(session.data.settings.fontScale ?? 'normal')
   const [incomeCategories, setIncomeCategories] = useState(session.data.settings.incomeCategories.join('، '))
   const [expenseCategories, setExpenseCategories] = useState(session.data.settings.expenseCategories.join('، '))
@@ -120,8 +123,9 @@ export function SettingsPage({
     setInvoicePrefix(session.data.settings.invoicePrefix)
     setInvoiceAccent(session.data.settings.invoiceAccent)
     setTheme(session.data.settings.theme)
-    setAccentTheme(session.data.settings.accentTheme ?? 'emerald')
-    setCustomAccentColor(session.data.settings.customAccentColor ?? '#0d9488')
+    setThemePreference(session.data.settings.themePreference ?? session.data.settings.theme)
+    setAccentTheme(session.data.settings.accentTheme ?? 'rose')
+    setCustomAccentColor(session.data.settings.customAccentColor ?? '#dc0a32')
     setFontScale(session.data.settings.fontScale ?? 'normal')
     setIncomeCategories(session.data.settings.incomeCategories.join('، '))
     setExpenseCategories(session.data.settings.expenseCategories.join('، '))
@@ -149,8 +153,9 @@ export function SettingsPage({
       numberFormat,
       dateFormat,
       theme,
+      themePreference,
       accentTheme,
-      customAccentColor: accentTheme === 'custom' ? (normalizeHexColor(customAccentColor) ?? '#0d9488') : session.data.settings.customAccentColor,
+      customAccentColor: accentTheme === 'custom' ? (normalizeHexColor(customAccentColor) ?? '#dc0a32') : session.data.settings.customAccentColor,
       fontScale,
       invoicePrefix: invoicePrefix.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) || 'SND',
       invoiceAccent,
@@ -434,12 +439,52 @@ export function SettingsPage({
                 </fieldset>
               </div>
               <div className="settings-choice-row">
-                <div><strong>مظهر التطبيق</strong><small>الوضع الفاتح أو الداكن.</small></div>
+                <div>
+                  <strong>مظهر التطبيق</strong>
+                  <small>{themePreference === 'auto' ? 'أوتوماتيك (حسب النظام)' : themePreference === 'dark' ? 'ليل (الوضع الليلي)' : 'نهار (الوضع النهاري)'}</small>
+                </div>
                 <div className="theme-segment">
-                  <button type="button" className={theme === 'light' ? 'theme-segment-active' : ''} onClick={() => setTheme('light')}><Sun size={15} /> فاتح</button>
-                  <button type="button" className={theme === 'dark' ? 'theme-segment-active' : ''} onClick={() => setTheme('dark')}><Moon size={15} /> داكن</button>
+                  <button
+                    type="button"
+                    className={themePreference === 'light' ? 'theme-segment-active' : ''}
+                    onClick={() => { setThemePreference('light'); setTheme('light') }}
+                  >
+                    <Sun size={15} /> نهار
+                  </button>
+                  <button
+                    type="button"
+                    className={themePreference === 'dark' ? 'theme-segment-active' : ''}
+                    onClick={() => { setThemePreference('dark'); setTheme('dark') }}
+                  >
+                    <Moon size={15} /> ليل
+                  </button>
+                  <button
+                    type="button"
+                    className={themePreference === 'auto' ? 'theme-segment-active' : ''}
+                    onClick={() => setThemePickerOpen(true)}
+                  >
+                    معاينة
+                  </button>
                 </div>
               </div>
+              <ThemePickerModal
+                open={themePickerOpen}
+                value={themePreference}
+                onClose={() => setThemePickerOpen(false)}
+                onApply={async (next) => {
+                  const resolved =
+                    next === 'auto'
+                      ? (typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+                      : next
+                  setThemePreference(next)
+                  setTheme(resolved)
+                  await onCommit((draft) => {
+                    draft.settings.themePreference = next
+                    draft.settings.theme = resolved
+                  })
+                  setSaveMessage(`تم تطبيق المظهر: ${next === 'auto' ? 'أوتوماتيك' : next === 'dark' ? 'ليل' : 'نهار'}.`)
+                }}
+              />
               <div className="form-grid-two">
                 <fieldset className="account-color-field">
                   <legend><Palette size={14} style={{ display: 'inline', verticalAlign: 'middle', marginInlineEnd: 4 }} />ثيم الألوان العام</legend>
@@ -692,10 +737,16 @@ export function SettingsPage({
               <span className="developer-icon"><Code2 size={23} /></span>
               <div className="developer-copy">
                 <h2>محمد نايف فرحان</h2>
-                <strong>مبرمج ومطور رقمي</strong>
-                <p>مبرمج ومطور رقمي، مهتم بتطوير الحلول التقنية والتطبيقات الذكية التي تسهّل الأعمال اليومية وتنظم البيانات والحسابات، وأسعى إلى تقديم تجارب رقمية عملية تجمع بين البساطة والدقة والابتكار.</p>
-                <div className="developer-meta"><StatusBadge tone="info">الإصدار 0.1.0</StatusBadge><span>حقوق التطوير محفوظة لمحمد نايف فرحان</span></div>
-                <a className="developer-contact" href="https://wa.me/967773562476?text=%D9%85%D8%B1%D8%AD%D8%A8%D8%A7%D9%8B%20%D9%85%D8%AD%D9%85%D8%AF%D8%8C%20%D8%A3%D8%AA%D9%88%D8%A7%D8%B5%D9%84%20%D8%A8%D8%B4%D8%A3%D9%86%20%D8%AA%D8%B7%D8%A8%D9%8A%D9%82%20%D8%B3%D9%86%D8%AF" target="_blank" rel="noopener noreferrer"><MessageCircle size={16} /> تواصل عبر واتساب</a>
+                <strong>مبرمج ومطور</strong>
+                <p>مبرمج ومطور تطبيقات وحلول رقمية متكاملة، أعمل على تصميم وبناء تطبيقات عملية وسريعة تسهّل إدارة الحسابات والأعمال اليومية بدقة وأمان وواجهة عربية سلسة تعمل حتى بدون إنترنت.</p>
+                <div className="developer-meta">
+                  <StatusBadge tone="info">الإصدار 0.1.0</StatusBadge>
+                  <span>رقم التواصل: <strong dir="ltr">773562476</strong></span>
+                </div>
+                <div className="developer-contact-group">
+                  <a className="developer-contact" href="tel:773562476">اتصال: <span dir="ltr">773562476</span></a>
+                  <a className="developer-contact" href="https://wa.me/967773562476?text=%D9%85%D8%B1%D8%AD%D8%A8%D8%A7%D9%8B%20%D9%85%D8%AD%D9%85%D8%AF%D8%8C%20%D8%A3%D8%AA%D9%88%D8%A7%D8%B5%D9%84%20%D8%A8%D8%B4%D8%A3%D9%86%20%D8%AA%D8%B7%D8%A8%D9%8A%D9%82%20%D8%B3%D9%86%D8%AF" target="_blank" rel="noopener noreferrer"><MessageCircle size={16} /> تواصل عبر واتساب</a>
+                </div>
               </div>
             </div>
           </Panel>

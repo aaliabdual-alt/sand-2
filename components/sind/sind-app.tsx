@@ -31,6 +31,9 @@ import { ErrorBoundary } from './error-boundary'
 import { PinLockScreen } from './pin-lock-screen'
 import { Sidebar, Topbar, MobileNavigation, navigationItems } from './navigation'
 import { DashboardPage } from './pages/dashboard-page'
+import { ServicesPage } from './pages/services-page'
+import { ReportsHubPage } from './pages/reports-hub-page'
+import { ProfilePage } from './pages/profile-page'
 import { AssistantPage } from './pages/assistant-page'
 import { BatchEntryPage } from './pages/batch-entry-page'
 import { PeoplePage } from './pages/people-page'
@@ -176,6 +179,42 @@ export function SindApp() {
       // Ignore storage failures
     }
   }, [session?.data.settings.theme])
+
+  // One-time upgrade of legacy blue ('ocean') vault accent to crimson ('rose')
+  useEffect(() => {
+    if (!session || typeof window === 'undefined') return
+    const key = 'sind-accent-crimson-migrated-v1'
+    try {
+      if (window.localStorage.getItem(key) === '1') return
+      window.localStorage.setItem(key, '1')
+    } catch {
+      return
+    }
+    if (session.data.settings.accentTheme === 'ocean' || !session.data.settings.accentTheme) {
+      void commitData((draft) => {
+        draft.settings.accentTheme = 'rose'
+      }).catch(() => undefined)
+    }
+  }, [session?.accountId, session?.data.settings.accentTheme, commitData])
+
+  // Keep theme in sync with OS color scheme when user selects 'auto'
+  useEffect(() => {
+    const pref = session?.data.settings.themePreference
+    if (pref !== 'auto' || typeof window === 'undefined') return
+    const mq = window.matchMedia('(prefers-color-scheme: dark)')
+    const sync = (matches: boolean) => {
+      const nextTheme = matches ? 'dark' : 'light'
+      if (sessionRef.current && sessionRef.current.data.settings.theme !== nextTheme) {
+        void commitData((draft) => {
+          draft.settings.theme = nextTheme
+        }).catch(() => undefined)
+      }
+    }
+    sync(mq.matches)
+    const onChange = (event: MediaQueryListEvent) => sync(event.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [session?.data.settings.themePreference, commitData])
 
   // Auto-lock by inactivity when PIN is enabled
   useEffect(() => {
@@ -1080,7 +1119,7 @@ export function SindApp() {
   return (
     <div
       className={`app-shell ${session.data.settings.theme === 'dark' ? 'theme-dark' : ''}`}
-      data-accent={session.data.settings.accentTheme ?? 'emerald'}
+      data-accent={session.data.settings.accentTheme ?? 'rose'}
       data-font-scale={session.data.settings.fontScale ?? 'normal'}
       data-print-width={session.data.settings.thermalPrintWidth ?? 'a4'}
       style={customAccentStyle(session.data.settings.accentTheme, session.data.settings.customAccentColor, session.data.settings.theme)}
@@ -1110,12 +1149,14 @@ export function SindApp() {
           onQueryChange={setSearchQuery}
           onOpenAdvancedSearch={() => setAdvancedSearchOpen(true)}
           onOpenAssistant={() => setView('assistant')}
-          onThemeToggle={() => void commitData((draft) => { draft.settings.theme = draft.settings.theme === 'dark' ? 'light' : 'dark' }).catch((error) => setToast(error instanceof Error ? error.message : 'تعذر تغيير المظهر.'))}
+          onThemeToggle={() => void commitData((draft) => { const next = draft.settings.theme === 'dark' ? 'light' : 'dark'; draft.settings.theme = next; draft.settings.themePreference = next }).catch((error) => setToast(error instanceof Error ? error.message : 'تعذر تغيير المظهر.'))}
           onCreate={() => setQuickMenuOpen(true)}
           onNotificationClick={() => setView('reminders')}
+          onBackHome={() => setView('home')}
           hasPin={Boolean(session.data.settings.pinHash && session.data.settings.pinSalt)}
           onQuickPinLock={() => setPinLocked(true)}
           overdueCount={overdueCount}
+          hideOnMobileHub={view === 'home' || view === 'services' || view === 'reports' || view === 'profile'}
         />
 
         {searchQuery.trim() && (
@@ -1169,8 +1210,12 @@ export function SindApp() {
           {view === 'home' && (
             <DashboardPage
               data={session.data}
+              theme={session.data.settings.theme}
+              overdueCount={overdueCount}
               onNavigate={setView}
               onQuickCreate={openQuickCreate}
+              onOpenSearch={() => setAdvancedSearchOpen(true)}
+              onThemeToggle={() => void commitData((draft) => { const next = draft.settings.theme === 'dark' ? 'light' : 'dark'; draft.settings.theme = next; draft.settings.themePreference = next }).catch((error) => setToast(error instanceof Error ? error.message : 'تعذر تغيير المظهر.'))}
               onOpenAccountStatement={requestAccountStatement}
               onEditAccount={requestAccountEdit}
               onHideAccount={(accountId) => {
@@ -1183,6 +1228,24 @@ export function SindApp() {
               onRemoveCustomColor={removeCustomAccountColor}
               onTransferFromAccount={requestTransferFromAccount}
               onQuickTransactionForAccount={requestTransactionForAccount}
+            />
+          )}
+          {view === 'services' && (
+            <ServicesPage
+              theme={session.data.settings.theme}
+              onThemeToggle={() => void commitData((draft) => { const next = draft.settings.theme === 'dark' ? 'light' : 'dark'; draft.settings.theme = next; draft.settings.themePreference = next }).catch((error) => setToast(error instanceof Error ? error.message : 'تعذر تغيير المظهر.'))}
+              onNavigate={setView}
+              onQuickCreate={openQuickCreate}
+              onOpenStatement={() => setView('reports')}
+            />
+          )}
+          {view === 'profile' && (
+            <ProfilePage
+              session={session}
+              onCommit={commitData}
+              onNavigate={setView}
+              onLock={() => void lockAccount()}
+              onNotify={setToast}
             />
           )}
           {view === 'assistant' && (
@@ -1288,7 +1351,19 @@ export function SindApp() {
             />
           )}
           {view === 'tables' && <TablesPage data={session.data} onSaveTable={saveTable} onDeleteTable={deleteTable} />}
-          {view === 'reports' && <ReportsPage data={session.data} />}
+          {view === 'reports' && (
+            <ReportsHubPage
+              data={session.data}
+              theme={session.data.settings.theme}
+              onThemeToggle={() => void commitData((draft) => { const next = draft.settings.theme === 'dark' ? 'light' : 'dark'; draft.settings.theme = next; draft.settings.themePreference = next }).catch((error) => setToast(error instanceof Error ? error.message : 'تعذر تغيير المظهر.'))}
+              onNavigate={setView}
+              onOpenSearch={() => setAdvancedSearchOpen(true)}
+              onSaveInvoice={(inv) => saveInvoice(inv)}
+              onSaveDocument={saveDocument}
+              onNotify={setToast}
+            />
+          )}
+          {view === 'analytics' && <ReportsPage data={session.data} />}
           {view === 'reminders' && <RemindersPage data={session.data} onSave={saveReminder} onToggle={toggleReminder} onDelete={deleteReminder} onOpenDebt={(debt) => { setInitialDebtId(debt.id); setView('debts') }} />}
           {view === 'documents' && <DocumentsPage data={session.data} onSave={saveDocument} onDelete={deleteDocument} />}
           {view === 'notes' && <NotesPage data={session.data} onSave={saveNote} onArchive={archiveNote} onDelete={deleteNote} createRequestId={createRequest?.kind === 'note' ? createRequest.id : 0} onCreateRequestHandled={(id) => consumeCreateRequest('note', id)} />}
@@ -1318,7 +1393,11 @@ export function SindApp() {
         </footer>
       </div>
 
-      <MobileNavigation active={view} onNavigate={(nextView) => { setView(nextView); setSearchQuery('') }} />
+      <MobileNavigation
+        active={view}
+        onNavigate={(nextView) => { setView(nextView); setSearchQuery('') }}
+        onOpenQuickCreate={() => setQuickMenuOpen(true)}
+      />
 
       <Modal open={quickMenuOpen} onClose={() => setQuickMenuOpen(false)} title="إضافة جديدة">
         <div className="quick-create-grid">

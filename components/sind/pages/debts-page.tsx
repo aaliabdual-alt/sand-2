@@ -169,7 +169,7 @@ export function DebtsPage({
     setEditNote(debt.note)
     setEditAmount(String(debt.originalAmount))
     setEditDirection(debt.direction)
-    setEditAccountId(debt.accountId)
+    setEditAccountId(debt.accountId ?? data.accounts[0]?.id ?? '')
     setEditCurrency(debt.currency ?? accountCurrency(data, debt.accountId))
     setSavedBanner('')
     setError('')

@@ -7,7 +7,8 @@ import { verifyPin } from '@/lib/sind/crypto'
 import type { AccountSession } from '@/lib/sind/types'
 import { Button, Field } from './ui'
 
-const SIND_LOGO_WHITE = '/assets/aistudio/________________cc9ee62a.png'
+import { normalizeAppTheme } from '@/lib/sind/colors'
+import { sanadLogoForTheme } from '@/lib/sind/branding'
 
 export function PinLockScreen({
   session,
@@ -58,7 +59,11 @@ export function PinLockScreen({
     >
       <div className="pin-lock-card">
         <div className="pin-lock-badge">
-          <img src={SIND_LOGO_WHITE} alt="سند" className="pin-lock-logo" />
+          <img
+            src={sanadLogoForTheme(normalizeAppTheme(session.data.settings.accentTheme))}
+            alt="سند"
+            className="pin-lock-logo"
+          />
         </div>
         <span className="eyebrow">خزنة محلية مشفّرة</span>
         <h1>الجلسة مقفلة</h1>

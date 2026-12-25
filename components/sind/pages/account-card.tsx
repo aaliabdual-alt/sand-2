@@ -113,7 +113,6 @@ export function AccountCard({
   return (
     <article
       className={`acc-card-v2 ${isActive ? 'is-active' : ''} ${account.archived ? 'is-archived' : ''}`}
-      style={{ '--account-color': '#dc0a32' } as CSSProperties}
       onDragOver={onDragOver}
       onDrop={onDrop}
       aria-label={`${account.name}، رصيد ${formatMoney(balance, account.currency, data.settings.numberFormat)}`}

@@ -8,7 +8,7 @@ import type { AccountSession, BackupPayload } from '@/lib/sind/types'
 import { Button, Field } from './ui'
 
 const AUTH_THEME_KEY = 'sind-ui-theme-pref'
-const SIND_LOGO_WHITE = '/assets/aistudio/________________cc9ee62a.png'
+const SIND_LOGO_WHITE = '/assets/aistudio/1798221393801_70f5d825.png'
 
 export function AuthScreen({ onAuthenticated }: { onAuthenticated: (session: AccountSession) => void | Promise<void> }) {
   const [mode, setMode] = useState<'login' | 'register' | 'restore'>('login')

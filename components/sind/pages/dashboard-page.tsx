@@ -74,6 +74,7 @@ const txKindLabels: Record<TransactionKind, string> = {
 export function DashboardPage({
   data,
   theme = 'light',
+  appTheme = 'rose',
   overdueCount = 0,
   onNavigate,
   onQuickCreate,
@@ -85,6 +86,7 @@ export function DashboardPage({
 }: {
   data: VaultData
   theme?: 'light' | 'dark'
+  appTheme?: 'rose' | 'navy'
   overdueCount?: number
   onNavigate: (view: ViewId) => void
   onQuickCreate: (kind: QuickCreateKind, preset?: TransactionPresetKind) => void
@@ -378,7 +380,6 @@ export function DashboardPage({
                   >
                     <article
                       className={`fintech-account-card ${isActive ? 'is-active-card' : 'is-side-card'}`}
-                      style={{ '--card-color': '#dc0a32' } as CSSProperties}
                     >
                       <CardArcPattern className="fintech-card-pattern" />
                       <div className="fintech-card-body-row">
@@ -461,7 +462,7 @@ export function DashboardPage({
       </section>
 
       {/* Swipeable promotional banners carousel (auto-advances every 30s) */}
-      <PromoBannerCarousel onNavigate={onNavigate} />
+      <PromoBannerCarousel onNavigate={onNavigate} appTheme={appTheme} />
 
       {/* 3x2 Quick Action Tile Grid */}
       <section className="fintech-home-tiles" aria-label="الخدمات السريعة">

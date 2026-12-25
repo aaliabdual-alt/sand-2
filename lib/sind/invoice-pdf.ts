@@ -292,7 +292,7 @@ export async function renderInvoicePdf(
   const amountWords = amountToArabicWords(totals.total, currency)
 
   const [logoImg, stampImg] = await Promise.all([
-    loadImageSafe(data.settings.organizationLogo || '/icon-512.png'),
+    loadImageSafe(data.settings.organizationLogo || '/assets/aistudio/1798221313748_bea80055.png'),
     loadImageSafe(data.settings.organizationStamp),
   ])
 
@@ -830,7 +830,7 @@ export async function renderOperationsPdf(
   const hasOpening = typeof options.openingBalance === 'number' && options.openingBalance !== 0
 
   const [logoImg, stampImg] = await Promise.all([
-    loadImageSafe(data.settings.organizationLogo || '/icon-512.png'),
+    loadImageSafe(data.settings.organizationLogo || '/assets/aistudio/1798221313748_bea80055.png'),
     loadImageSafe(data.settings.organizationStamp),
   ])
 

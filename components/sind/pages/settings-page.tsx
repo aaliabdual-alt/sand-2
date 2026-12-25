@@ -4,14 +4,13 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEven
 import {
   Camera,
   Check,
+  ChevronLeft,
   Database,
   Download,
-  Moon,
   Palette,
   Printer,
   RotateCcw,
   ShieldCheck,
-  Sun,
   Trash2,
   Upload,
 } from 'lucide-react'
@@ -29,13 +28,13 @@ import {
   type ThermalPrintWidth,
   type VaultData,
 } from '@/lib/sind/types'
-import { APP_ACCENT_THEMES, normalizeHexColor } from '@/lib/sind/colors'
+import { normalizeAppTheme } from '@/lib/sind/colors'
 import { formatDate, formatFileSize, newId } from '@/lib/sind/calculations'
 import { createBackupFile, downloadBlob, readBackupFile } from '@/lib/sind/accounts'
 import { fileToAttachment, imageFileToAvatarDataUrl } from '@/lib/sind/browser'
 import { Button, Field, Panel } from '../ui'
 import { PWAInstallControl } from '../pwa-install-card'
-import type { ThemePreference } from '../theme-picker-modal'
+import type { OfficialAppTheme, ThemePreference } from '../theme-picker-modal'
 
 const invoiceAccents: { value: InvoiceAccent; label: string; color: string }[] = [
   { value: 'green', label: 'أخضر', color: '#104b38' },
@@ -56,6 +55,7 @@ export function SettingsPage({
   onSafeReset,
   canInstall,
   onInstall,
+  onOpenThemePicker,
 }: {
   session: AccountSession
   initialTab?: SettingsTab
@@ -67,6 +67,7 @@ export function SettingsPage({
   onRequestNotifications?: () => Promise<NotificationPermission | 'unsupported'>
   canInstall: boolean
   onInstall: () => Promise<void>
+  onOpenThemePicker?: () => void
   onLock?: () => void
   onQuickPinLock?: () => void
 }) {
@@ -84,10 +85,8 @@ export function SettingsPage({
   const [dateFormat, setDateFormat] = useState<DateFormat>(session.data.settings.dateFormat)
   const [invoicePrefix, setInvoicePrefix] = useState(session.data.settings.invoicePrefix)
   const [invoiceAccent, setInvoiceAccent] = useState<InvoiceAccent>(session.data.settings.invoiceAccent)
-  const [theme, setTheme] = useState(session.data.settings.theme)
-  const [themePreference, setThemePreference] = useState<ThemePreference>(session.data.settings.themePreference ?? session.data.settings.theme)
-  const [accentTheme, setAccentTheme] = useState<AppAccentTheme>(session.data.settings.accentTheme ?? 'rose')
-  const [customAccentColor, setCustomAccentColor] = useState(session.data.settings.customAccentColor ?? '#dc0a32')
+  const themePreference: ThemePreference = session.data.settings.themePreference ?? session.data.settings.theme
+  const activeAppTheme: OfficialAppTheme = normalizeAppTheme(session.data.settings.accentTheme)
   const [fontScale, setFontScale] = useState<FontScale>(session.data.settings.fontScale ?? 'normal')
   const [incomeCategories, setIncomeCategories] = useState(session.data.settings.incomeCategories.join('، '))
   const [expenseCategories, setExpenseCategories] = useState(session.data.settings.expenseCategories.join('، '))
@@ -125,10 +124,6 @@ export function SettingsPage({
     setDateFormat(session.data.settings.dateFormat)
     setInvoicePrefix(session.data.settings.invoicePrefix)
     setInvoiceAccent(session.data.settings.invoiceAccent)
-    setTheme(session.data.settings.theme)
-    setThemePreference(session.data.settings.themePreference ?? session.data.settings.theme)
-    setAccentTheme(session.data.settings.accentTheme ?? 'rose')
-    setCustomAccentColor(session.data.settings.customAccentColor ?? '#dc0a32')
     setFontScale(session.data.settings.fontScale ?? 'normal')
     setIncomeCategories(session.data.settings.incomeCategories.join('، '))
     setExpenseCategories(session.data.settings.expenseCategories.join('، '))
@@ -140,24 +135,8 @@ export function SettingsPage({
     setThermalPrintWidth(session.data.settings.thermalPrintWidth ?? 'a4')
   }, [session.accountId, session.data])
 
-  async function applyThemeImmediately(next: ThemePreference) {
-    const resolved =
-      next === 'auto'
-        ? (typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-        : next
-    setThemePreference(next)
-    setTheme(resolved)
-    setError('')
-    try {
-      await onCommit((draft) => {
-        draft.settings.themePreference = next
-        draft.settings.theme = resolved
-      })
-      setSaveMessage(`تم تطبيق المظهر: ${next === 'auto' ? 'تلقائي' : next === 'dark' ? 'ليل' : 'نهار'}.`)
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'تعذر تغيير المظهر.')
-    }
-  }
+  const modeLabel = themePreference === 'auto' ? 'تلقائي' : themePreference === 'dark' ? 'ليلي' : 'نهاري'
+  const themeLabel = activeAppTheme === 'navy' ? 'الكحلي الملكي' : 'الأحمر القرمزي'
 
   async function savePreferences(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -172,10 +151,6 @@ export function SettingsPage({
       defaultCurrency: currency,
       numberFormat,
       dateFormat,
-      theme,
-      themePreference,
-      accentTheme,
-      customAccentColor: accentTheme === 'custom' ? (normalizeHexColor(customAccentColor) ?? '#dc0a32') : session.data.settings.customAccentColor,
       fontScale,
       incomeCategories: parseCategories(incomeCategories, session.data.settings.incomeCategories),
       expenseCategories: parseCategories(expenseCategories, session.data.settings.expenseCategories),
@@ -325,7 +300,7 @@ export function SettingsPage({
             onClick={() => setActiveTab('appearance')}
           >
             <Palette size={15} />
-            <span>المظهر والتخصيص</span>
+            <span>الإعدادات العامة</span>
           </button>
           <button
             type="button"
@@ -350,7 +325,7 @@ export function SettingsPage({
 
         {activeTab === 'appearance' && (
           <div className="settings-panel-stack">
-            <Panel title="المظهر والتخصيص" description="تُحفظ التفضيلات داخل خزنتك المشفّرة وتطبّق فوراً دون اتصال.">
+            <Panel title="الإعدادات العامة" description="تُحفظ التفضيلات داخل خزنتك المشفّرة وتطبّق فوراً دون اتصال.">
               <form className="form-stack" onSubmit={savePreferences}>
                 <div className="settings-profile-card settings-profile-card-clean">
                   <div className="profile-avatar-editor">
@@ -412,71 +387,29 @@ export function SettingsPage({
                   </select>
                 </Field>
 
-                <div className="settings-choice-row">
-                  <div>
-                    <strong>مظهر التطبيق</strong>
-                    <small>{themePreference === 'auto' ? 'تلقائي حسب النظام' : themePreference === 'dark' ? 'الوضع الليلي' : 'الوضع النهاري'}</small>
-                  </div>
-                  <div className="theme-segment" role="group" aria-label="اختيار مظهر التطبيق">
-                    <button
-                      type="button"
-                      className={themePreference === 'light' ? 'theme-segment-active' : ''}
-                      onClick={() => void applyThemeImmediately('light')}
-                    >
-                      <Sun size={14} /> نهار
-                    </button>
-                    <button
-                      type="button"
-                      className={themePreference === 'dark' ? 'theme-segment-active' : ''}
-                      onClick={() => void applyThemeImmediately('dark')}
-                    >
-                      <Moon size={14} /> ليل
-                    </button>
-                    <button
-                      type="button"
-                      className={themePreference === 'auto' ? 'theme-segment-active' : ''}
-                      onClick={() => void applyThemeImmediately('auto')}
-                    >
-                      تلقائي
-                    </button>
-                  </div>
-                </div>
-
-                <fieldset className="account-color-field">
-                  <legend><Palette size={14} style={{ display: 'inline', verticalAlign: 'middle', marginInlineEnd: 4 }} />لون التطبيق</legend>
-                  <div className="account-color-options">
-                    {APP_ACCENT_THEMES.map((accent) => (
-                      <button
-                        key={accent.value}
-                        type="button"
-                        title={accent.label}
-                        className="account-color-swatch"
-                        style={{ '--swatch-color': accent.color } as CSSProperties}
-                        aria-label={accent.label}
-                        aria-pressed={accentTheme === accent.value}
-                        onClick={() => setAccentTheme(accent.value)}
-                      >
-                        <Check size={15} />
-                      </button>
-                    ))}
-                    <label
-                      className={`account-color-native-pick account-accent-custom-chip ${accentTheme === 'custom' ? 'is-selected' : ''}`}
-                      title="اختيار لون مخصص للتطبيق"
-                    >
-                      <input
-                        type="color"
-                        value={customAccentColor}
-                        onChange={(event) => {
-                          setCustomAccentColor(event.target.value)
-                          setAccentTheme('custom')
-                        }}
-                        aria-label="تخصيص لون التطبيق"
-                      />
-                      <span className="account-color-preview-dot" style={{ background: customAccentColor }} />
-                      <span>لون مخصص</span>
-                    </label>
-                  </div>
-                </fieldset>
+                <button
+                  type="button"
+                  className="settings-theme-launcher"
+                  onClick={() => onOpenThemePicker?.()}
+                >
+                  <span
+                    className="settings-theme-launcher-swatch"
+                    style={{
+                      background:
+                        activeAppTheme === 'navy'
+                          ? 'radial-gradient(ellipse 80% 80% at 50% 35%, #12347d 0%, #0a1f4c 60%, #040e27 100%)'
+                          : 'radial-gradient(ellipse 80% 80% at 50% 35%, #f0163b 0%, #dc0a32 60%, #98031c 100%)',
+                    }}
+                    aria-hidden="true"
+                  />
+                  <span className="settings-theme-launcher-copy">
+                    <strong>المظهر والثيم</strong>
+                    <small>{themeLabel} · الوضع {modeLabel}</small>
+                  </span>
+                  <span className="settings-theme-launcher-cta">
+                    تغيير <ChevronLeft size={15} />
+                  </span>
+                </button>
 
                 <div className="form-grid-two">
                   <Field label="تنسيق الأرقام">

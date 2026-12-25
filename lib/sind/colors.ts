@@ -24,16 +24,14 @@ export const ACCOUNT_PRESET_COLORS = [
   { name: 'زيتوني', value: '#4d7c0f' },
 ] as const
 
-export const APP_ACCENT_THEMES: { value: Exclude<AppAccentTheme, 'custom'>; label: string; color: string }[] = [
-  { value: 'rose', label: 'القرمزي (الرسمي)', color: '#c8102e' },
-  { value: 'ocean', label: 'الأزرق التنفيذي', color: '#0a1f4c' },
-  { value: 'slate', label: 'الفحمي الداكن', color: '#22252a' },
-  { value: 'emerald', label: 'الزمردي الحديث', color: '#059669' },
-  { value: 'teal', label: 'الفيروزي الهادئ', color: '#0d9488' },
-  { value: 'indigo', label: 'النيلي العميق', color: '#4f46e5' },
-  { value: 'violet', label: 'البنفسجي الملكي', color: '#7c3aed' },
-  { value: 'amber', label: 'العنبر الملكي', color: '#b45309' },
+export const APP_ACCENT_THEMES: { value: 'rose' | 'navy'; label: string; subtitle: string; color: string; accent: string }[] = [
+  { value: 'rose', label: 'الأحمر القرمزي', subtitle: 'البطاقة الحمراء الكلاسيكية', color: '#dc0a32', accent: '#dc0a32' },
+  { value: 'navy', label: 'الكحلي الملكي', subtitle: 'بطاقة كحلية ولمسات حمراء', color: '#0a1f4c', accent: '#dc0a32' },
 ]
+
+export function normalizeAppTheme(value: AppAccentTheme | undefined): 'rose' | 'navy' {
+  return value === 'navy' ? 'navy' : 'rose'
+}
 
 export function normalizeHexColor(value: string): string | null {
   const trimmed = value.trim()

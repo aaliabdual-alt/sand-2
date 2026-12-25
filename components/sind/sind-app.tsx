@@ -15,7 +15,7 @@ import {
   generateReferenceCode, invoiceTotals, localIsoDate, newId, normalizeArabicText,
   remainingDebt, roundMoney, transactionDelta,
 } from '@/lib/sind/calculations'
-import { customAccentStyle, normalizeHexColor } from '@/lib/sind/colors'
+import { normalizeAppTheme, normalizeHexColor } from '@/lib/sind/colors'
 import { applyBatchEntries, applyDebtDeletion, applyDebtUpdate, type BatchEntryInput } from '@/lib/sind/batch'
 import { repairIntegrityIssues } from '@/lib/sind/integrity'
 import { searchVault, type SearchEntityType, type SearchResultItem } from '@/lib/sind/search'
@@ -50,6 +50,7 @@ import { DocumentsPage } from './pages/documents-page'
 import { FinancialAccountsPage } from './pages/accounts-page'
 import { NotesPage } from './pages/notes-page'
 import { SettingsPage, type SettingsTab } from './pages/settings-page'
+import { ThemePickerModal, type OfficialAppTheme, type ThemePreference } from './theme-picker-modal'
 import type { QuickCreateKind, ViewId } from './view-types'
 import { BrandMark, Button, Field, IconButton, Modal, Toast } from './ui'
 
@@ -115,6 +116,7 @@ export function SindApp() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [online, setOnline] = useState(true)
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('appearance')
+  const [themePickerOpen, setThemePickerOpen] = useState(false)
   const [accountsFilter, setAccountsFilter] = useState<'all' | 'cash' | 'wallet' | 'hidden' | 'archived'>('all')
   const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null)
 
@@ -1239,13 +1241,30 @@ export function SindApp() {
   const overdueCount = session.data.debts.filter((debt) => !debt.reversed && debtStatus(debt) === 'overdue').length
   const title = navigationItems.find((item) => item.id === view)?.label ?? 'الرئيسية'
 
+  const activeAppTheme = normalizeAppTheme(session.data.settings.accentTheme)
+  const activeThemePref: ThemePreference = session.data.settings.themePreference ?? session.data.settings.theme
+
+  async function applyAppAppearance(nextMode: ThemePreference, nextTheme: OfficialAppTheme) {
+    const resolved =
+      nextMode === 'auto'
+        ? (typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+        : nextMode
+    await commitData((draft) => {
+      draft.settings.themePreference = nextMode
+      draft.settings.theme = resolved
+      draft.settings.accentTheme = nextTheme
+    })
+    const themeLabel = nextTheme === 'navy' ? 'الكحلي الملكي' : 'الأحمر القرمزي'
+    const modeLabel = nextMode === 'auto' ? 'تلقائي' : nextMode === 'dark' ? 'ليلي' : 'نهاري'
+    setToast(`تم تطبيق ${themeLabel} · الوضع ${modeLabel}`)
+  }
+
   return (
     <div
       className={`app-shell ${session.data.settings.theme === 'dark' ? 'theme-dark' : ''}`}
-      data-accent={session.data.settings.accentTheme ?? 'rose'}
+      data-accent={activeAppTheme}
       data-font-scale={session.data.settings.fontScale ?? 'normal'}
       data-print-width={session.data.settings.thermalPrintWidth ?? 'a4'}
-      style={customAccentStyle(session.data.settings.accentTheme, session.data.settings.customAccentColor, session.data.settings.theme)}
       dir="rtl"
     >
       <Sidebar
@@ -1334,6 +1353,7 @@ export function SindApp() {
             <DashboardPage
               data={session.data}
               theme={session.data.settings.theme}
+              appTheme={activeAppTheme}
               overdueCount={overdueCount}
               onNavigate={setView}
               onQuickCreate={openQuickCreate}
@@ -1372,6 +1392,7 @@ export function SindApp() {
               onCommit={commitData}
               onNavigate={(nextView) => navigateTo(nextView)}
               onOpenSettingsTab={(tab) => { setSettingsTab(tab); navigateTo('settings') }}
+              onOpenThemePicker={() => setThemePickerOpen(true)}
               onLock={() => void lockAccount()}
               onNotify={setToast}
             />
@@ -1533,6 +1554,7 @@ export function SindApp() {
               onRequestNotifications={requestNotifications}
               canInstall={!!installPrompt}
               onInstall={installApp}
+              onOpenThemePicker={() => setThemePickerOpen(true)}
               onLock={lockAccount}
               onQuickPinLock={Boolean(session.data.settings.pinHash && session.data.settings.pinSalt) ? () => setPinLocked(true) : undefined}
             />
@@ -1683,6 +1705,13 @@ export function SindApp() {
           </div>
         )}
       </Modal>
+      <ThemePickerModal
+        open={themePickerOpen}
+        value={activeThemePref}
+        appTheme={activeAppTheme}
+        onClose={() => setThemePickerOpen(false)}
+        onApply={applyAppAppearance}
+      />
       <Toast message={toast} onClose={clearToast} />
     </div>
   )

@@ -15,7 +15,7 @@ export type DateFormat = 'arabic' | 'latin' | 'iso'
 export type InvoiceAccent = 'green' | 'blue' | 'violet' | 'amber' | 'rose' | 'teal'
 export type InvoiceDocumentType = 'sales' | 'purchase' | 'receipt' | 'payment'
 export type FontScale = 'small' | 'normal' | 'large'
-export type AppAccentTheme = 'emerald' | 'ocean' | 'teal' | 'indigo' | 'violet' | 'rose' | 'slate' | 'amber' | 'custom'
+export type AppAccentTheme = 'rose' | 'navy' | 'emerald' | 'ocean' | 'teal' | 'indigo' | 'violet' | 'slate' | 'amber' | 'custom'
 export type ThermalPrintWidth = 'a4' | '80mm' | '58mm'
 
 export const CURRENCY_OPTIONS = [

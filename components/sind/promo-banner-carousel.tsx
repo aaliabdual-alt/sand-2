@@ -10,7 +10,8 @@ interface PromoBannerItem {
   target: ViewId
 }
 
-export const PROMO_BANNERS: PromoBannerItem[] = [
+/** Original crimson promo banners — kept untouched for the Crimson ('rose') theme. */
+export const CRIMSON_PROMO_BANNERS: PromoBannerItem[] = [
   {
     id: 'sanad-overview',
     src: '/assets/aistudio/1798139165018_4f6f8e91.png',
@@ -61,13 +62,56 @@ export const PROMO_BANNERS: PromoBannerItem[] = [
   },
 ]
 
+/** Dedicated Royal Navy promo banners — used exclusively for the Navy ('navy') theme. */
+export const NAVY_PROMO_BANNERS: PromoBannerItem[] = [
+  {
+    id: 'navy-statement-ready',
+    src: '/assets/banners/navy-statement-ready.webp',
+    alt: 'كشف حسابك جاهز — تصدير PDF أو إكسل بضغطة واحدة',
+    target: 'accounts',
+  },
+  {
+    id: 'navy-record-debts',
+    src: '/assets/banners/navy-record-debts.webp',
+    alt: 'سجّل ديونك — مستحقاتك محفوظة ومتذكّرة',
+    target: 'debts',
+  },
+  {
+    id: 'navy-reports-pdf',
+    src: '/assets/banners/navy-reports-pdf.webp',
+    alt: 'تقاريرك بصيغة PDF وإكسل — مشاركة ومراجعة سريعة مع سند',
+    target: 'reports',
+  },
+  {
+    id: 'navy-record-notes',
+    src: '/assets/banners/navy-record-notes.webp',
+    alt: 'سجّل ملاحظاتك — دوّن تذكيراتك وأفكارك المالية ولا تنسى شيئاً مع سند',
+    target: 'notes',
+  },
+  {
+    id: 'navy-record-expenses',
+    src: '/assets/banners/navy-record-expenses.webp',
+    alt: 'سجّل مصروفاتك — راقب إنفاقك ونظّم ميزانيتك مع سند',
+    target: 'transactions',
+  },
+  {
+    id: 'navy-smart-assistant',
+    src: '/assets/banners/navy-smart-assistant.webp',
+    alt: 'مساعدك الذكي للبحث — روبوت يعمل أوفلاين بدون إنترنت',
+    target: 'assistant',
+  },
+]
+
 const AUTO_ADVANCE_MS = 30_000
 
 export function PromoBannerCarousel({
   onNavigate,
+  appTheme = 'rose',
 }: {
   onNavigate: (view: ViewId) => void
+  appTheme?: 'rose' | 'navy'
 }) {
+  const banners = appTheme === 'navy' ? NAVY_PROMO_BANNERS : CRIMSON_PROMO_BANNERS
   const [activeIndex, setActiveIndex] = useState(0)
   const [interactionTick, setInteractionTick] = useState(0)
   const trackRef = useRef<HTMLDivElement>(null)
@@ -82,9 +126,18 @@ export function PromoBannerCarousel({
     moved: boolean
   }>({ active: false, pointerId: -1, startX: 0, startScrollLeft: 0, moved: false })
 
+  // Reset slide index cleanly when switching between Crimson and Navy banner sets.
+  useEffect(() => {
+    setActiveIndex(0)
+    slideRefs.current = []
+    if (trackRef.current) {
+      trackRef.current.scrollTo({ left: 0, behavior: 'auto' })
+    }
+  }, [appTheme])
+
   const scrollToSlide = useCallback((index: number, smooth = true) => {
     const track = trackRef.current
-    const total = PROMO_BANNERS.length
+    const total = banners.length
     if (!track || total === 0) return
     const nextIndex = ((index % total) + total) % total
     setActiveIndex(nextIndex)
@@ -98,7 +151,7 @@ export function PromoBannerCarousel({
       left: track.scrollLeft + (targetCenter - trackCenter),
       behavior: smooth ? 'smooth' : 'auto',
     })
-  }, [])
+  }, [banners.length])
 
   const syncActiveFromScroll = useCallback(() => {
     const track = trackRef.current
@@ -107,7 +160,7 @@ export function PromoBannerCarousel({
     const center = rect.left + rect.width / 2
     let closest = 0
     let minDistance = Number.POSITIVE_INFINITY
-    for (let i = 0; i < PROMO_BANNERS.length; i += 1) {
+    for (let i = 0; i < banners.length; i += 1) {
       const slide = slideRefs.current[i]
       if (!slide) continue
       const sRect = slide.getBoundingClientRect()
@@ -118,7 +171,7 @@ export function PromoBannerCarousel({
       }
     }
     setActiveIndex((prev) => (prev === closest ? prev : closest))
-  }, [])
+  }, [banners.length])
 
   useEffect(() => {
     const track = trackRef.current
@@ -144,7 +197,7 @@ export function PromoBannerCarousel({
     const timer = window.setInterval(() => {
       if (draggingRef.current) return
       setActiveIndex((prev) => {
-        const next = (prev + 1) % PROMO_BANNERS.length
+        const next = (prev + 1) % banners.length
         const track = trackRef.current
         const slide = slideRefs.current[next]
         if (track && slide) {
@@ -161,7 +214,7 @@ export function PromoBannerCarousel({
       })
     }, AUTO_ADVANCE_MS)
     return () => window.clearInterval(timer)
-  }, [interactionTick])
+  }, [interactionTick, banners.length])
 
   function handlePointerDown(event: PointerEvent<HTMLDivElement>) {
     if (event.pointerType !== 'mouse' || event.button !== 0) return
@@ -236,7 +289,7 @@ export function PromoBannerCarousel({
   }
 
   return (
-    <section className="promo-carousel" aria-label="بطاقات إعلانية ومزايا سند">
+    <section className={`promo-carousel ${appTheme === 'navy' ? 'is-navy-carousel' : ''}`} aria-label="بطاقات إعلانية ومزايا سند">
       <div
         className="promo-carousel-track"
         ref={trackRef}
@@ -250,12 +303,12 @@ export function PromoBannerCarousel({
           setInteractionTick((n) => n + 1)
         }}
       >
-        {PROMO_BANNERS.map((banner, index) => (
+        {banners.map((banner, index) => (
           <button
             key={banner.id}
             type="button"
             ref={(el) => { slideRefs.current[index] = el }}
-            className={`promo-banner-slide ${index === activeIndex ? 'is-active' : ''}`}
+            className={`promo-banner-slide ${appTheme === 'navy' ? 'is-navy-slide' : ''} ${index === activeIndex ? 'is-active' : ''}`}
             onClick={() => {
               if (dragStateRef.current.moved) {
                 dragStateRef.current.moved = false
@@ -273,7 +326,7 @@ export function PromoBannerCarousel({
             <img
               src={banner.src}
               alt={banner.alt}
-              className="promo-banner-img"
+              className={`promo-banner-img ${appTheme === 'navy' ? 'promo-banner-img-navy' : ''}`}
               draggable={false}
               loading={index < 2 ? 'eager' : 'lazy'}
             />
@@ -282,7 +335,7 @@ export function PromoBannerCarousel({
       </div>
 
       <div className="promo-carousel-dots" role="tablist" aria-label="التبديل بين الإعلانات">
-        {PROMO_BANNERS.map((banner, index) => (
+        {banners.map((banner, index) => (
           <button
             key={banner.id}
             type="button"

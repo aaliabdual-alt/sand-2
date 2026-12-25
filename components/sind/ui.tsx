@@ -4,7 +4,7 @@ import { useEffect, useRef, type FormEvent, type ReactNode } from 'react'
 import { CheckCircle2, Inbox, X } from 'lucide-react'
 import { amountToArabicWords } from '@/lib/sind/calculations'
 
-export const SIND_APP_ICON = '/icon-512.png'
+export const SIND_APP_ICON = '/assets/aistudio/________________cc9ee62a.png'
 
 export function BrandMark({ className = '' }: { className?: string }) {
   return (

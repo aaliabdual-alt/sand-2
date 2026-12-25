@@ -1,4 +1,5 @@
 import { amountToArabicWords, formatDate, invoiceTotals, newId, roundMoney } from './calculations'
+import type { DateRangeOperation } from './batch'
 import type { DocumentFile, Invoice, InvoiceAccent, InvoiceDocumentType, VaultData } from './types'
 
 export interface PdfJpegPage {
@@ -270,10 +271,15 @@ export async function renderInvoicePdf(
   const docType = invoice.documentType ?? 'sales'
   const title = invoice.status === 'paid' && docType === 'sales' ? 'إيصال استلام' : DOC_TYPE_LABELS[docType]
   const statusText = invoice.status === 'paid' ? 'مكتمل / مدفوع' : invoice.status === 'issued' ? 'معتمد' : 'مسودة'
-  const orgName = data.settings.organizationName?.trim() || data.profile.displayName.trim() || 'مؤسسة سند'
+  const orgName = data.settings.organizationName?.trim() || data.profile.displayName.trim() || 'تطبيق سند'
   const orgSubline =
-    [data.settings.organizationPhone?.trim(), data.settings.organizationAddress?.trim()].filter(Boolean).join(' · ') ||
-    'سند · نظام الحسابات والفواتير المحلي'
+    [
+      'تطبيق سند',
+      data.settings.organizationPhone?.trim(),
+      data.settings.organizationAddress?.trim(),
+    ]
+      .filter(Boolean)
+      .join(' · ') || 'تطبيق سند · نظام الحسابات والفواتير المحلي'
   const dateTimeStr = formatDate(
     `${invoice.date}T${invoice.time ?? '12:00'}`,
     { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' },
@@ -324,7 +330,7 @@ export async function renderInvoicePdf(
     ctx.fillStyle = '#475569'
     ctx.font = `700 18px ${fontStack}`
     ctx.textAlign = 'right'
-    ctx.fillText(`صادر محلياً عن ${orgName}`, PAGE_W - MARGIN, footerY + 30)
+    ctx.fillText(`صادر من تطبيق سند · ${orgName}`, PAGE_W - MARGIN, footerY + 30)
 
     ctx.fillStyle = '#64748b'
     ctx.font = `600 17px ${fontStack}`
@@ -729,12 +735,640 @@ export async function renderInvoicePdf(
   return { blob, filename, documentFile }
 }
 
+export interface OperationsPdfOptions {
+  operations: DateRangeOperation[]
+  title?: string
+  accountName?: string
+  partyName?: string
+  dateFrom?: string
+  dateTo?: string
+  currency: string
+  accent?: InvoiceAccent
+  notes?: string
+  signature?: string
+  documentType?: InvoiceDocumentType
+  openingBalance?: number
+}
+
+/**
+ * Generates a crisp, structured, RTL tabular A4 PDF for either a full account
+ * statement or any filtered set of operations (date range / person / category).
+ * Columns: # | التاريخ | النوع | الاسم / الطرف | العملية / البيان | المبلغ
+ */
+export async function renderOperationsPdf(
+  data: VaultData,
+  options: OperationsPdfOptions,
+): Promise<{ blob: Blob; filename: string; documentFile: DocumentFile }> {
+  if (typeof document === 'undefined') {
+    throw new Error('إنشاء PDF متاح داخل المتصفح فقط.')
+  }
+  if (!options.operations.length) {
+    throw new Error('لا توجد عمليات لتصديرها إلى PDF.')
+  }
+  if ('fonts' in document) {
+    await document.fonts.ready.catch(() => undefined)
+  }
+
+  const PAGE_W = 1240
+  const PAGE_H = 1754
+  const MARGIN = 58
+  const CONTENT_W = PAGE_W - MARGIN * 2
+
+  const accent = options.accent ?? data.settings.invoiceAccent ?? 'rose'
+  const palette = ACCENT_PALETTES[accent] ?? ACCENT_PALETTES.rose
+  const currency = options.currency || data.settings.defaultCurrency
+  const numberFormat = data.settings.numberFormat
+  const dateFormat = data.settings.dateFormat
+  const isFullRange = !options.dateFrom && !options.dateTo
+  const docTitle =
+    options.title?.trim() ||
+    (isFullRange
+      ? options.accountName
+        ? `كشف حساب كامل · ${options.accountName}`
+        : 'كشف حساب كامل'
+      : options.documentType
+        ? `${DOC_TYPE_LABELS[options.documentType]} · مجدولة`
+        : 'فاتورة وكشف عمليات')
+  const ownerName = data.settings.organizationName?.trim() || data.profile.displayName.trim() || ''
+  const appHeader = 'تطبيق سند'
+  const orgSubline =
+    [ownerName, data.settings.organizationPhone?.trim(), data.settings.organizationAddress?.trim()]
+      .filter(Boolean)
+      .join(' · ') || 'نظام الحسابات والفواتير والديون المحلي'
+
+  const periodLabel = isFullRange
+    ? 'الحساب كامل · جميع العمليات المسجلة'
+    : options.dateFrom && options.dateTo
+      ? `من ${options.dateFrom} إلى ${options.dateTo}`
+      : options.dateFrom
+        ? `من ${options.dateFrom} حتى الآن`
+        : `حتى ${options.dateTo}`
+
+  const issuedAtStr = formatDate(
+    new Date().toISOString(),
+    { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' },
+    dateFormat,
+  )
+  const refCode = `SND-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${String(options.operations.length).padStart(3, '0')}`
+
+  // Sort chronologically (oldest → newest) for clean ledger readability
+  const sortedOps = [...options.operations].sort((a, b) =>
+    `${a.date}T${a.time || '00:00'}`.localeCompare(`${b.date}T${b.time || '00:00'}`),
+  )
+
+  let inflows = 0
+  let outflows = 0
+  let grossTotal = 0
+  for (const op of sortedOps) {
+    grossTotal = roundMoney(grossTotal + op.amount)
+    if (op.signedDelta > 0) inflows = roundMoney(inflows + op.amount)
+    else if (op.signedDelta < 0) outflows = roundMoney(outflows + op.amount)
+  }
+  const openingBalance = roundMoney(options.openingBalance ?? 0)
+  const netMovement = roundMoney(inflows - outflows)
+  const closingBalance = roundMoney(openingBalance + netMovement)
+  const hasOpening = typeof options.openingBalance === 'number' && options.openingBalance !== 0
+
+  const [logoImg, stampImg] = await Promise.all([
+    loadImageSafe(data.settings.organizationLogo || '/icon-512.png'),
+    loadImageSafe(data.settings.organizationStamp),
+  ])
+
+  const fontStack = '"Cairo", "Tajawal", "Noto Sans Arabic", Tahoma, Arial, sans-serif'
+  const canvasPages: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D }[] = []
+
+  function createPageCanvas() {
+    const canvas = document.createElement('canvas')
+    canvas.width = PAGE_W
+    canvas.height = PAGE_H
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new Error('تعذر تهيئة محرك الرسم لملف PDF.')
+    ctx.direction = 'rtl'
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, PAGE_W, PAGE_H)
+
+    ctx.fillStyle = palette.primary
+    ctx.fillRect(0, 0, PAGE_W, 12)
+    return { canvas, ctx }
+  }
+
+  function drawHeaderBanner(ctx: CanvasRenderingContext2D, compact: boolean): number {
+    const bannerY = 40
+    const bannerH = compact ? 106 : 154
+    const grad = ctx.createLinearGradient(PAGE_W - MARGIN, bannerY, MARGIN, bannerY + bannerH)
+    grad.addColorStop(0, palette.primary)
+    grad.addColorStop(1, palette.dark)
+    ctx.fillStyle = grad
+    drawRoundedRect(ctx, MARGIN, bannerY, CONTENT_W, bannerH, 22)
+    ctx.fill()
+
+    // Subtle decorative circle on left
+    ctx.save()
+    ctx.strokeStyle = 'rgba(255,255,255,0.14)'
+    ctx.lineWidth = 2
+    ctx.beginPath()
+    ctx.arc(MARGIN + 70, bannerY + bannerH / 2, 96, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.restore()
+
+    // App Logo box on right
+    const boxSize = compact ? 62 : 84
+    const logoX = PAGE_W - MARGIN - 26 - boxSize
+    const logoY = bannerY + (bannerH - boxSize) / 2
+    ctx.fillStyle = 'rgba(255,255,255,0.18)'
+    drawRoundedRect(ctx, logoX, logoY, boxSize, boxSize, 18)
+    ctx.fill()
+    if (logoImg) {
+      ctx.save()
+      drawRoundedRect(ctx, logoX + 4, logoY + 4, boxSize - 8, boxSize - 8, 14)
+      ctx.clip()
+      ctx.drawImage(logoImg, logoX + 4, logoY + 4, boxSize - 8, boxSize - 8)
+      ctx.restore()
+    } else {
+      ctx.fillStyle = '#ffffff'
+      ctx.font = `800 ${compact ? 32 : 42}px ${fontStack}`
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText('س', logoX + boxSize / 2, logoY + boxSize / 2 + 2)
+    }
+
+    // Right: App Name + Owner/Org Subline
+    const textRightX = logoX - 20
+    ctx.textAlign = 'right'
+    ctx.textBaseline = 'middle'
+    ctx.fillStyle = '#ffffff'
+    ctx.font = `800 ${compact ? 25 : 33}px ${fontStack}`
+    ctx.fillText(appHeader, textRightX, bannerY + (compact ? 38 : 54))
+
+    ctx.fillStyle = 'rgba(255,255,255,0.88)'
+    ctx.font = `600 ${compact ? 16 : 19}px ${fontStack}`
+    ctx.fillText(truncateToWidth(ctx, orgSubline, CONTENT_W - 460), textRightX, bannerY + (compact ? 72 : 100))
+
+    // Left: Report Title + Ref badge
+    ctx.textAlign = 'left'
+    ctx.fillStyle = '#ffffff'
+    ctx.font = `800 ${compact ? 22 : 28}px ${fontStack}`
+    ctx.fillText(truncateToWidth(ctx, docTitle, CONTENT_W - 420), MARGIN + 26, bannerY + (compact ? 36 : 52))
+
+    const badgeText = `${currency} · ${refCode}`
+    ctx.font = `800 16px ${fontStack}`
+    const badgeW = Math.min(260, Math.max(176, ctx.measureText(badgeText).width + 30))
+    const badgeH = 34
+    const badgeX = MARGIN + 26
+    const badgeY = bannerY + (compact ? 58 : 86)
+    ctx.fillStyle = palette.badgeBg
+    drawRoundedRect(ctx, badgeX, badgeY, badgeW, badgeH, 10)
+    ctx.fill()
+    ctx.fillStyle = palette.badgeText
+    ctx.textAlign = 'center'
+    ctx.fillText(badgeText, badgeX + badgeW / 2, badgeY + badgeH / 2 + 1)
+
+    return bannerY + bannerH + 20
+  }
+
+  function drawTableHeader(
+    ctx: CanvasRenderingContext2D,
+    y: number,
+  ): { nextY: number; cols: { x: number; w: number; align: CanvasTextAlign; label: string }[] } {
+    const rowH = 54
+    // Exact RTL columns from right to left: #, التاريخ, النوع, الاسم / الطرف, العملية / البيان, المبلغ
+    const wNum = 58
+    const wDate = 152
+    const wType = 148
+    const wName = 200
+    const wAmount = 190
+    const wDesc = CONTENT_W - (wNum + wDate + wType + wName + wAmount)
+
+    const xAmount = MARGIN
+    const xDesc = xAmount + wAmount
+    const xName = xDesc + wDesc
+    const xType = xName + wName
+    const xDate = xType + wType
+    const xNum = xDate + wDate
+
+    const cols: { x: number; w: number; align: CanvasTextAlign; label: string }[] = [
+      { x: xNum, w: wNum, align: 'center', label: '#' },
+      { x: xDate, w: wDate, align: 'center', label: 'التاريخ' },
+      { x: xType, w: wType, align: 'center', label: 'النوع' },
+      { x: xName, w: wName, align: 'right', label: 'الاسم / الطرف' },
+      { x: xDesc, w: wDesc, align: 'right', label: 'العملية / البيان' },
+      { x: xAmount, w: wAmount, align: 'center', label: 'المبلغ' },
+    ]
+
+    ctx.fillStyle = palette.primary
+    drawRoundedRect(ctx, MARGIN, y, CONTENT_W, rowH, 12)
+    ctx.fill()
+    ctx.fillRect(MARGIN, y + rowH - 12, CONTENT_W, 12)
+
+    ctx.textBaseline = 'middle'
+    ctx.fillStyle = '#ffffff'
+    ctx.font = `800 18px ${fontStack}`
+    for (const col of cols) {
+      if (col.align === 'right') {
+        ctx.textAlign = 'right'
+        ctx.fillText(col.label, col.x + col.w - 14, y + rowH / 2 + 1)
+      } else {
+        ctx.textAlign = 'center'
+        ctx.fillText(col.label, col.x + col.w / 2, y + rowH / 2 + 1)
+      }
+    }
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.24)'
+    ctx.lineWidth = 1.4
+    for (const xEdge of [xDesc, xName, xType, xDate, xNum]) {
+      ctx.beginPath()
+      ctx.moveTo(xEdge, y + 10)
+      ctx.lineTo(xEdge, y + rowH - 10)
+      ctx.stroke()
+    }
+
+    return { nextY: y + rowH, cols }
+  }
+
+  let current = createPageCanvas()
+  canvasPages.push(current)
+  let { ctx } = current
+  let y = drawHeaderBanner(ctx, false)
+
+  // 2x2 Metadata grid
+  const metaGap = 14
+  const metaColW = (CONTENT_W - metaGap) / 2
+  const metaBoxH = 78
+  const accountLabel = options.accountName?.trim() || 'جميع الحسابات'
+  const partyLabel = options.partyName?.trim() || ownerName || 'الكل'
+  const metaCards = [
+    { label: 'الحساب / النطاق', value: accountLabel },
+    { label: 'الاسم / الطرف', value: partyLabel },
+    { label: 'الفترة الزمنية', value: periodLabel },
+    { label: 'تاريخ الإصدار والعملة', value: `${issuedAtStr} · ${currency}` },
+  ]
+  for (let i = 0; i < metaCards.length; i += 1) {
+    const col = i % 2
+    const row = Math.floor(i / 2)
+    const boxX = col === 0 ? PAGE_W - MARGIN - metaColW : MARGIN
+    const boxY = y + row * (metaBoxH + 10)
+
+    ctx.fillStyle = palette.tint
+    ctx.strokeStyle = palette.border
+    ctx.lineWidth = 1.4
+    drawRoundedRect(ctx, boxX, boxY, metaColW, metaBoxH, 14)
+    ctx.fill()
+    ctx.stroke()
+
+    ctx.textAlign = 'right'
+    ctx.textBaseline = 'middle'
+    ctx.fillStyle = '#64748b'
+    ctx.font = `700 15px ${fontStack}`
+    ctx.fillText(metaCards[i].label, boxX + metaColW - 16, boxY + 24)
+
+    ctx.fillStyle = '#0f172a'
+    ctx.font = `800 19px ${fontStack}`
+    ctx.fillText(truncateToWidth(ctx, metaCards[i].value, metaColW - 32), boxX + metaColW - 16, boxY + 53)
+  }
+  y += metaBoxH * 2 + 24
+
+  // 4-Card Summary Strip
+  const statGap = 12
+  const statCount = 4
+  const statW = (CONTENT_W - statGap * (statCount - 1)) / statCount
+  const statH = 90
+  const stats: { label: string; value: string; color: string; bg: string; border: string }[] = [
+    {
+      label: 'عدد العمليات',
+      value: formatNum(sortedOps.length, numberFormat),
+      color: '#0f172a',
+      bg: '#f8fafc',
+      border: '#cbd5e1',
+    },
+    {
+      label: 'إجمالي الوارد (+)',
+      value: formatCur(inflows, currency, numberFormat),
+      color: '#15803d',
+      bg: '#f0fdf4',
+      border: '#bbf7d0',
+    },
+    {
+      label: 'إجمالي المصروف (−)',
+      value: formatCur(outflows, currency, numberFormat),
+      color: '#b91c1c',
+      bg: '#fef2f2',
+      border: '#fecaca',
+    },
+    {
+      label: hasOpening ? 'الرصيد الختامي' : 'صافي الحركة',
+      value: formatCur(hasOpening ? closingBalance : netMovement, currency, numberFormat),
+      color: palette.dark,
+      bg: palette.soft,
+      border: palette.primary,
+    },
+  ]
+  for (let i = 0; i < stats.length; i += 1) {
+    // RTL placement: index 0 on rightmost
+    const sx = PAGE_W - MARGIN - (i + 1) * statW - i * statGap
+    const st = stats[i]
+    ctx.fillStyle = st.bg
+    ctx.strokeStyle = st.border
+    ctx.lineWidth = i === 3 ? 2 : 1.4
+    drawRoundedRect(ctx, sx, y, statW, statH, 14)
+    ctx.fill()
+    ctx.stroke()
+
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillStyle = '#475569'
+    ctx.font = `700 15px ${fontStack}`
+    ctx.fillText(st.label, sx + statW / 2, y + 29)
+
+    ctx.fillStyle = st.color
+    ctx.font = `800 20px ${fontStack}`
+    ctx.fillText(truncateToWidth(ctx, st.value, statW - 18), sx + statW / 2, y + 61)
+  }
+  y += statH + 18
+
+  if (hasOpening) {
+    ctx.fillStyle = palette.tint
+    ctx.strokeStyle = palette.border
+    ctx.lineWidth = 1.2
+    drawRoundedRect(ctx, MARGIN, y, CONTENT_W, 42, 10)
+    ctx.fill()
+    ctx.stroke()
+    ctx.textAlign = 'right'
+    ctx.textBaseline = 'middle'
+    ctx.fillStyle = '#475569'
+    ctx.font = `700 16px ${fontStack}`
+    ctx.fillText(`الرصيد الافتتاحي للحساب: ${formatCur(openingBalance, currency, numberFormat)}`, PAGE_W - MARGIN - 16, y + 21)
+    y += 54
+  }
+
+  // Table header
+  let tableLayout = drawTableHeader(ctx, y)
+  y = tableLayout.nextY
+
+  const ROW_H = 56
+  const BOTTOM_SAFE_Y = PAGE_H - 114
+  for (let i = 0; i < sortedOps.length; i += 1) {
+    const op = sortedOps[i]
+    if (y + ROW_H > BOTTOM_SAFE_Y) {
+      current = createPageCanvas()
+      canvasPages.push(current)
+      ctx = current.ctx
+      y = drawHeaderBanner(ctx, true)
+      tableLayout = drawTableHeader(ctx, y)
+      y = tableLayout.nextY
+    }
+
+    const rowBg = i % 2 === 1 ? palette.tint : '#ffffff'
+    ctx.fillStyle = rowBg
+    ctx.fillRect(MARGIN, y, CONTENT_W, ROW_H)
+
+    ctx.strokeStyle = palette.border
+    ctx.lineWidth = 1.1
+    ctx.strokeRect(MARGIN, y, CONTENT_W, ROW_H)
+
+    const [cNum, cDate, cType, cName, cDesc, cAmount] = tableLayout.cols
+    for (const col of [cAmount, cDesc, cName, cType, cDate]) {
+      ctx.beginPath()
+      ctx.moveTo(col.x + col.w, y)
+      ctx.lineTo(col.x + col.w, y + ROW_H)
+      ctx.stroke()
+    }
+
+    ctx.textBaseline = 'middle'
+
+    // #
+    ctx.fillStyle = '#475569'
+    ctx.font = `700 16px ${fontStack}`
+    ctx.textAlign = 'center'
+    ctx.fillText(String(i + 1).padStart(2, '0'), cNum.x + cNum.w / 2, y + ROW_H / 2 + 1)
+
+    // التاريخ
+    ctx.fillStyle = '#0f172a'
+    ctx.font = `700 16px ${fontStack}`
+    ctx.textAlign = 'center'
+    const shortDate = formatDate(op.date, { year: 'numeric', month: '2-digit', day: '2-digit' }, dateFormat)
+    ctx.fillText(truncateToWidth(ctx, shortDate, cDate.w - 14), cDate.x + cDate.w / 2, y + (op.time ? ROW_H / 2 - 7 : ROW_H / 2 + 1))
+    if (op.time) {
+      ctx.fillStyle = '#64748b'
+      ctx.font = `600 13px ${fontStack}`
+      ctx.fillText(op.time, cDate.x + cDate.w / 2, y + ROW_H / 2 + 13)
+    }
+
+    // النوع (pill badge)
+    const isIn = op.signedDelta > 0
+    const isOut = op.signedDelta < 0
+    const pillBg = isIn ? '#dcfce7' : isOut ? '#fee2e2' : '#f1f5f9'
+    const pillText = isIn ? '#14532d' : isOut ? '#991b1b' : '#334155'
+    const pillW = cType.w - 22
+    const pillH = 30
+    ctx.fillStyle = pillBg
+    drawRoundedRect(ctx, cType.x + 11, y + (ROW_H - pillH) / 2, pillW, pillH, 9)
+    ctx.fill()
+    ctx.fillStyle = pillText
+    ctx.font = `800 14px ${fontStack}`
+    ctx.textAlign = 'center'
+    ctx.fillText(truncateToWidth(ctx, op.kindLabel, pillW - 10), cType.x + cType.w / 2, y + ROW_H / 2 + 1)
+
+    // الاسم / الطرف
+    const nameText = op.personName?.trim() || op.accountName || '—'
+    ctx.fillStyle = '#0f172a'
+    ctx.font = `700 16px ${fontStack}`
+    ctx.textAlign = 'right'
+    ctx.fillText(truncateToWidth(ctx, nameText, cName.w - 22), cName.x + cName.w - 12, y + ROW_H / 2 + 1)
+
+    // العملية / البيان
+    const descMain = op.description?.trim() || op.kindLabel
+    const descSub = op.note?.trim() || (!options.accountName && op.accountName ? op.accountName : '')
+    ctx.fillStyle = '#0f172a'
+    ctx.font = `700 16px ${fontStack}`
+    ctx.textAlign = 'right'
+    ctx.fillText(truncateToWidth(ctx, descMain, cDesc.w - 22), cDesc.x + cDesc.w - 12, y + (descSub ? ROW_H / 2 - 8 : ROW_H / 2 + 1))
+    if (descSub) {
+      ctx.fillStyle = '#64748b'
+      ctx.font = `600 13px ${fontStack}`
+      ctx.fillText(truncateToWidth(ctx, descSub, cDesc.w - 22), cDesc.x + cDesc.w - 12, y + ROW_H / 2 + 13)
+    }
+
+    // المبلغ
+    const sign = isIn ? '+' : isOut ? '−' : ''
+    ctx.fillStyle = isIn ? '#15803d' : isOut ? '#b91c1c' : '#0f172a'
+    ctx.font = `800 17px ${fontStack}`
+    ctx.textAlign = 'center'
+    ctx.fillText(truncateToWidth(ctx, `${sign}${formatCur(op.amount, op.currency, numberFormat)}`, cAmount.w - 14), cAmount.x + cAmount.w / 2, y + ROW_H / 2 + 1)
+
+    y += ROW_H
+  }
+
+  // Table totals footer row
+  const TOTAL_ROW_H = 54
+  if (y + TOTAL_ROW_H + 30 > BOTTOM_SAFE_Y) {
+    current = createPageCanvas()
+    canvasPages.push(current)
+    ctx = current.ctx
+    y = drawHeaderBanner(ctx, true)
+  }
+  ctx.fillStyle = palette.soft
+  ctx.strokeStyle = palette.primary
+  ctx.lineWidth = 1.6
+  ctx.fillRect(MARGIN, y, CONTENT_W, TOTAL_ROW_H)
+  ctx.strokeRect(MARGIN, y, CONTENT_W, TOTAL_ROW_H)
+
+  ctx.textBaseline = 'middle'
+  ctx.textAlign = 'right'
+  ctx.fillStyle = palette.dark
+  ctx.font = `800 17px ${fontStack}`
+  ctx.fillText(
+    `الإجمالي (${formatNum(sortedOps.length, numberFormat)} عملية) · حجم التعامل: ${formatCur(grossTotal, currency, numberFormat)}`,
+    PAGE_W - MARGIN - 18,
+    y + TOTAL_ROW_H / 2 + 1,
+  )
+  ctx.textAlign = 'left'
+  ctx.fillStyle = palette.primary
+  ctx.font = `800 18px ${fontStack}`
+  const finalLabel = hasOpening ? `الختامي: ${formatCur(closingBalance, currency, numberFormat)}` : `الصافي: ${formatCur(netMovement, currency, numberFormat)}`
+  ctx.fillText(finalLabel, MARGIN + 18, y + TOTAL_ROW_H / 2 + 1)
+  y += TOTAL_ROW_H + 18
+
+  // Optional amount in words
+  const wordsTarget = Math.abs(hasOpening ? closingBalance : netMovement)
+  const amountWords = amountToArabicWords(wordsTarget, currency)
+  const noteLines = options.notes?.trim() ? wrapTextLines(ctx, `ملاحظات: ${options.notes.trim()}`, CONTENT_W - 40) : []
+  const extraH = (amountWords ? 46 : 0) + (noteLines.length ? noteLines.length * 28 + 30 : 0) + (options.signature || stampImg ? 120 : 0)
+
+  if (y + extraH > BOTTOM_SAFE_Y) {
+    current = createPageCanvas()
+    canvasPages.push(current)
+    ctx = current.ctx
+    y = drawHeaderBanner(ctx, true)
+  }
+
+  if (amountWords) {
+    ctx.textAlign = 'right'
+    ctx.textBaseline = 'middle'
+    ctx.fillStyle = '#334155'
+    ctx.font = `700 16px ${fontStack}`
+    ctx.fillText(truncateToWidth(ctx, `الصافي كتابةً: ${amountWords}`, CONTENT_W - 10), PAGE_W - MARGIN, y + 18)
+    y += 42
+  }
+
+  if (noteLines.length) {
+    const nh = noteLines.length * 28 + 26
+    ctx.fillStyle = palette.tint
+    ctx.strokeStyle = palette.border
+    ctx.lineWidth = 1.4
+    drawRoundedRect(ctx, MARGIN, y, CONTENT_W, nh, 12)
+    ctx.fill()
+    ctx.stroke()
+    ctx.textAlign = 'right'
+    ctx.textBaseline = 'top'
+    ctx.fillStyle = '#334155'
+    ctx.font = `600 17px ${fontStack}`
+    noteLines.forEach((line, idx) => {
+      ctx.fillText(line, PAGE_W - MARGIN - 18, y + 14 + idx * 28)
+    })
+    y += nh + 18
+  }
+
+  if (options.signature || stampImg) {
+    if (options.signature) {
+      ctx.fillStyle = '#64748b'
+      ctx.font = `700 15px ${fontStack}`
+      ctx.textAlign = 'right'
+      ctx.textBaseline = 'middle'
+      ctx.fillText('التوقيع والاعتماد', PAGE_W - MARGIN, y + 22)
+      ctx.fillStyle = '#0f172a'
+      ctx.font = `800 21px ${fontStack}`
+      ctx.fillText(options.signature, PAGE_W - MARGIN, y + 58)
+      ctx.strokeStyle = palette.border
+      ctx.lineWidth = 1.5
+      ctx.beginPath()
+      ctx.moveTo(PAGE_W - MARGIN - 220, y + 82)
+      ctx.lineTo(PAGE_W - MARGIN, y + 82)
+      ctx.stroke()
+    }
+    if (stampImg) {
+      ctx.drawImage(stampImg, MARGIN, y, 118, 118)
+    }
+  }
+
+  // Stamp footers with accurate total page count and encode JPEGs
+  const totalPages = canvasPages.length
+  const pages: PdfJpegPage[] = canvasPages.map((pg, idx) => {
+    const fCtx = pg.ctx
+    const footerY = PAGE_H - 76
+    fCtx.strokeStyle = palette.border
+    fCtx.lineWidth = 1.5
+    fCtx.beginPath()
+    fCtx.moveTo(MARGIN, footerY)
+    fCtx.lineTo(PAGE_W - MARGIN, footerY)
+    fCtx.stroke()
+
+    fCtx.direction = 'rtl'
+    fCtx.textBaseline = 'middle'
+    fCtx.fillStyle = '#334155'
+    fCtx.font = `800 17px ${fontStack}`
+    fCtx.textAlign = 'right'
+    fCtx.fillText(`صادر من تطبيق سند · ${ownerName || refCode}`, PAGE_W - MARGIN, footerY + 30)
+
+    fCtx.fillStyle = '#64748b'
+    fCtx.font = `700 16px ${fontStack}`
+    fCtx.textAlign = 'left'
+    fCtx.fillText(
+      `صفحة ${formatNum(idx + 1, numberFormat)} من ${formatNum(totalPages, numberFormat)} · ${refCode}`,
+      MARGIN,
+      footerY + 30,
+    )
+
+    const jpegDataUrl = pg.canvas.toDataURL('image/jpeg', 0.93)
+    return { data: dataUrlToUint8Array(jpegDataUrl), width: PAGE_W, height: PAGE_H }
+  })
+
+  const pdfBytes = buildPdfFromJpegPages(pages)
+  const blob = new Blob([pdfBytes as unknown as BlobPart], { type: 'application/pdf' })
+  const rawSlug = (options.accountName || options.partyName || (isFullRange ? 'full-account' : 'statement'))
+    .replace(/[^\p{L}\p{N}_-]+/gu, '-')
+    .replace(/^-+|-+$/g, '')
+  const dateSlug = isFullRange ? 'all' : `${options.dateFrom || 'start'}_${options.dateTo || 'now'}`
+  const filename = `sind-${rawSlug || 'report'}-${dateSlug}.pdf`
+
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (typeof reader.result === 'string') resolve(reader.result)
+      else reject(new Error('تعذر تجهيز مستند PDF للحفظ.'))
+    }
+    reader.onerror = () => reject(new Error('تعذرت قراءة مستند PDF.'))
+    reader.readAsDataURL(blob)
+  })
+
+  const documentFile: DocumentFile = {
+    id: newId(),
+    name: filename,
+    type: 'application/pdf',
+    size: blob.size,
+    dataUrl,
+    addedAt: new Date().toISOString(),
+    note: `${docTitle} · ${sortedOps.length} عملية · ${formatCur(hasOpening ? closingBalance : netMovement, currency, numberFormat)}`,
+  }
+
+  return { blob, filename, documentFile }
+}
+
 export function triggerBlobDownload(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
   anchor.href = url
   anchor.download = filename
   anchor.rel = 'noopener'
-  anchor.click()
-  window.setTimeout(() => URL.revokeObjectURL(url), 4000)
+  anchor.style.display = 'none'
+  document.body.appendChild(anchor)
+  try {
+    anchor.click()
+  } finally {
+    window.setTimeout(() => {
+      anchor.remove()
+    }, 300)
+    window.setTimeout(() => {
+      URL.revokeObjectURL(url)
+    }, 60_000)
+  }
 }

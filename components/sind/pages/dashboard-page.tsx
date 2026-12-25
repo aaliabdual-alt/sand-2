@@ -2,17 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import {
-  ArrowLeft,
-  ChevronLeft,
   Eye,
   EyeOff,
-  Palette,
 } from 'lucide-react'
 import {
   DuoAccounts,
   DuoArrowIn,
   DuoArrowOut,
-  DuoBatch,
   DuoBell,
   DuoBot,
   DuoDebts,
@@ -20,7 +16,9 @@ import {
   DuoIncome,
   DuoInvoices,
   DuoMoon,
+  DuoNotes,
   DuoSearch,
+  DuoStatement,
   DuoSun,
   DuoTransfer,
   DuoWallets,
@@ -29,14 +27,14 @@ import type { FinancialAccount, TransactionKind, VaultData } from '@/lib/sind/ty
 import {
   accountBalance,
   accountCurrencies,
-  debtTotals,
   formatDate,
   formatMoney,
   transactionDelta,
 } from '@/lib/sind/calculations'
-import { Modal, Button } from '../ui'
-import { AccountColorPicker } from './account-color-picker'
-import type { QuickCreateKind, ViewId } from '../view-types'
+import { Button } from '../ui'
+import { PromoBannerCarousel } from '../promo-banner-carousel'
+import { CardArcPattern } from './card-arc-pattern'
+import type { QuickCreateKind, TransactionPresetKind, ViewId } from '../view-types'
 
 function shortCurrencySymbol(code: string) {
   if (code === 'YER') return 'ر.ي'
@@ -81,35 +79,32 @@ export function DashboardPage({
   onQuickCreate,
   onOpenSearch,
   onThemeToggle,
+  onOpenAccountsFilter,
   onOpenAccountStatement,
-  onEditAccount,
-  onSaveAccountColor,
-  onAddCustomColor,
-  onRemoveCustomColor,
+  onEditTransaction,
 }: {
   data: VaultData
   theme?: 'light' | 'dark'
   overdueCount?: number
   onNavigate: (view: ViewId) => void
-  onQuickCreate: (kind: QuickCreateKind) => void
+  onQuickCreate: (kind: QuickCreateKind, preset?: TransactionPresetKind) => void
   onOpenSearch?: () => void
   onThemeToggle?: () => void
+  onOpenAccountsFilter?: (filter: 'all' | 'wallet') => void
   onOpenAccountStatement: (accountId: string) => void
-  onEditAccount: (accountId: string) => void
+  onEditAccount?: (accountId: string) => void
   onHideAccount?: (accountId: string) => void
   onReorderAccounts?: (fromId: string, toId: string) => void
-  onSaveAccountColor: (account: FinancialAccount, color: string) => Promise<void>
-  onAddCustomColor: (color: string) => Promise<void>
-  onRemoveCustomColor: (color: string) => Promise<void>
+  onSaveAccountColor?: (account: FinancialAccount, color: string) => Promise<void>
+  onAddCustomColor?: (color: string) => Promise<void>
+  onRemoveCustomColor?: (color: string) => Promise<void>
   onTransferFromAccount?: (accountId: string) => void
   onQuickTransactionForAccount?: (accountId: string) => void
+  onEditTransaction?: (transactionId: string) => void
 }) {
   const [greeting, setGreeting] = useState('مساء الخير')
   const [balanceHidden, setBalanceHidden] = useState(false)
   const [activeIndex, setActiveIndex] = useState(0)
-  const [colorTarget, setColorTarget] = useState<FinancialAccount | null>(null)
-  const [colorDraft, setColorDraft] = useState('')
-  const [colorBusy, setColorBusy] = useState(false)
 
   const trackRef = useRef<HTMLDivElement>(null)
   const slotRefs = useRef<(HTMLDivElement | null)[]>([])
@@ -274,20 +269,6 @@ export function DashboardPage({
     if (state.moved) scrollToIndex(activeIndex)
   }
 
-  async function applyQuickColor() {
-    if (!colorTarget || !colorDraft) return
-    setColorBusy(true)
-    try {
-      await onSaveAccountColor(colorTarget, colorDraft)
-      setColorTarget(null)
-    } finally {
-      setColorBusy(false)
-    }
-  }
-
-  const activeAccount = visibleAccounts[activeIndex] ?? visibleAccounts[0] ?? null
-  const debtsCurrency = activeAccount?.currency ?? data.settings.defaultCurrency
-  const debtSummary = debtTotals(data, debtsCurrency)
   const hasMultipleCards = visibleAccounts.length > 1
 
   const recentTransactions = [...data.transactions]
@@ -296,12 +277,15 @@ export function DashboardPage({
     .slice(0, 5)
 
   const quickTiles = [
-    { id: 'income', label: 'دخل', icon: <DuoIncome size={34} />, onClick: () => onQuickCreate('transaction') },
-    { id: 'expense', label: 'مصروف', icon: <DuoExpense size={34} />, onClick: () => onQuickCreate('transaction') },
-    { id: 'transfer', label: 'تحويل', icon: <DuoTransfer size={34} />, onClick: () => onQuickCreate('transfer') },
-    { id: 'accounts', label: 'الحسابات', icon: <DuoAccounts size={34} />, onClick: () => onNavigate('accounts') },
-    { id: 'wallets', label: 'المحافظ', icon: <DuoWallets size={34} />, onClick: () => onNavigate('accounts') },
-    { id: 'debts', label: 'الديون', icon: <DuoDebts size={34} />, onClick: () => onNavigate('debts') },
+    { id: 'income', label: 'دخل', icon: <DuoIncome size={30} />, onClick: () => onQuickCreate('transaction', 'income') },
+    { id: 'expense', label: 'مصروف', icon: <DuoExpense size={30} />, onClick: () => onQuickCreate('transaction', 'expense') },
+    { id: 'transfer', label: 'تحويل', icon: <DuoTransfer size={30} />, onClick: () => onQuickCreate('transfer') },
+    { id: 'accounts', label: 'الحسابات', icon: <DuoAccounts size={30} />, onClick: () => (onOpenAccountsFilter ? onOpenAccountsFilter('all') : onNavigate('accounts')) },
+    { id: 'wallets', label: 'المحافظ', icon: <DuoWallets size={30} />, onClick: () => (onOpenAccountsFilter ? onOpenAccountsFilter('wallet') : onNavigate('accounts')) },
+    { id: 'debts', label: 'الديون', icon: <DuoDebts size={30} />, onClick: () => onNavigate('debts') },
+    { id: 'invoices', label: 'الفواتير', icon: <DuoInvoices size={30} />, onClick: () => onNavigate('invoices') },
+    { id: 'statement', label: 'كشف حساب', icon: <DuoStatement size={30} />, onClick: () => onNavigate('reports') },
+    { id: 'notes', label: 'الملاحظات', icon: <DuoNotes size={30} />, onClick: () => onNavigate('notes') },
   ]
 
   return (
@@ -335,6 +319,15 @@ export function DashboardPage({
               <DuoSearch size={21} />
             </button>
           )}
+          <button
+            type="button"
+            className="fintech-icon-square"
+            onClick={() => onNavigate('assistant')}
+            aria-label="المساعد الذكي أوفلاين"
+            title="مساعد سند الذكي"
+          >
+            <DuoBot size={22} />
+          </button>
           <button
             type="button"
             className="fintech-icon-square fintech-icon-square-bell"
@@ -372,11 +365,6 @@ export function DashboardPage({
                 const balance = accountBalance(data, account)
                 const otherCurrencies = accountCurrencies(account).filter((c) => c !== account.currency)
                 const isActive = index === activeIndex
-                // Default legacy deep navy to video's vibrant crimson when active
-                const activeColor =
-                  !account.color || account.color.toLowerCase() === '#0a1f4c'
-                    ? '#d60f32'
-                    : account.color
                 return (
                   <div
                     key={account.id}
@@ -390,53 +378,51 @@ export function DashboardPage({
                   >
                     <article
                       className={`fintech-account-card ${isActive ? 'is-active-card' : 'is-side-card'}`}
-                      style={{ '--card-color': activeColor } as CSSProperties}
+                      style={{ '--card-color': '#dc0a32' } as CSSProperties}
                     >
-                      <span className="fintech-card-pattern" aria-hidden="true" />
-                      <div className="fintech-card-top">
-                        <div className="fintech-card-account-meta">
+                      <CardArcPattern className="fintech-card-pattern" />
+                      <div className="fintech-card-body-row">
+                        <div className="fintech-card-main-stack">
                           <span className="fintech-card-kicker">حساب</span>
                           <strong className="fintech-card-title">{account.name}</strong>
+
+                          <div className="fintech-card-balance-row" dir="auto">
+                            {balanceHidden ? (
+                              <span className="fintech-card-dots-mask" aria-label="الرصيد مخفي">
+                                <span />
+                                <span />
+                                <span />
+                                <span />
+                                <span />
+                              </span>
+                            ) : (
+                              <>
+                                <strong className="fintech-card-amount">
+                                  {formatBareNumber(balance, data.settings.numberFormat)}
+                                </strong>
+                                <span className="fintech-card-currency">{shortCurrencySymbol(account.currency)}</span>
+                              </>
+                            )}
+                          </div>
+
+                          {!balanceHidden && otherCurrencies.length > 0 && (
+                            <div className="fintech-card-sub-balances" dir="auto">
+                              {otherCurrencies.map((c) => {
+                                const secBal = accountBalance(data, account, c)
+                                return (
+                                  <span key={c}>
+                                    {secBal < 0 ? '− ' : ''}
+                                    {formatBareNumber(Math.abs(secBal), data.settings.numberFormat)}{' '}
+                                    {shortCurrencySymbol(c)}
+                                  </span>
+                                )
+                              })}
+                            </div>
+                          )}
                         </div>
-                        <img
-                          src="/assets/aistudio/________________cc9ee62a.png"
-                          alt="سند"
-                          className="fintech-card-logo-img"
-                          draggable={false}
-                        />
                       </div>
 
-                      <div className="fintech-card-balance-row" dir="auto">
-                        {balanceHidden ? (
-                          <span className="fintech-card-dots-mask" aria-label="الرصيد مخفي">
-                            <span />
-                            <span />
-                            <span />
-                            <span />
-                            <span />
-                          </span>
-                        ) : (
-                          <>
-                            <strong className="fintech-card-amount">
-                              {formatBareNumber(balance, data.settings.numberFormat)}
-                            </strong>
-                            <span className="fintech-card-currency">{shortCurrencySymbol(account.currency)}</span>
-                          </>
-                        )}
-                      </div>
-
-                      {!balanceHidden && otherCurrencies.length > 0 && (
-                        <div className="fintech-card-sub-balances">
-                          {otherCurrencies.map((c) => (
-                            <span key={c}>
-                              {formatBareNumber(accountBalance(data, account, c), data.settings.numberFormat)}{' '}
-                              {shortCurrencySymbol(c)}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-
-                      <div className="fintech-card-bottom">
+                      <div className="fintech-card-glass-actions">
                         <button
                           type="button"
                           className="fintech-card-eye"
@@ -446,42 +432,8 @@ export function DashboardPage({
                           }}
                           aria-label={balanceHidden ? 'إظهار الرصيد' : 'إخفاء الرصيد'}
                         >
-                          {balanceHidden ? <EyeOff size={20} /> : <Eye size={20} />}
+                          {balanceHidden ? <EyeOff size={22} /> : <Eye size={22} />}
                         </button>
-                        <div className="fintech-card-mini-actions">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              setColorTarget(account)
-                              setColorDraft(activeColor)
-                            }}
-                            aria-label={`تغيير لون ${account.name}`}
-                            title="تغيير لون البطاقة"
-                          >
-                            <Palette size={14} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              onEditAccount(account.id)
-                            }}
-                            aria-label={`تعديل ${account.name}`}
-                          >
-                            تعديل
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              onOpenAccountStatement(account.id)
-                            }}
-                            aria-label={`كشف حساب ${account.name}`}
-                          >
-                            كشف
-                          </button>
-                        </div>
                       </div>
                     </article>
                   </div>
@@ -508,32 +460,8 @@ export function DashboardPage({
         )}
       </section>
 
-      {/* Crimson Debt Summary Banner */}
-      <button
-        type="button"
-        className="fintech-debt-banner"
-        onClick={() => onNavigate('debts')}
-        aria-label="ملخص الديون، فتح صفحة الديون"
-      >
-        <div className="fintech-debt-col">
-          <span>لي عند الناس</span>
-          <strong>
-            {balanceHidden
-              ? '••••'
-              : `${formatBareNumber(debtSummary.receivable, data.settings.numberFormat)} ${shortCurrencySymbol(debtsCurrency)}`}
-          </strong>
-        </div>
-        <span className="fintech-debt-divider" aria-hidden="true" />
-        <div className="fintech-debt-col">
-          <span>عليّ للناس</span>
-          <strong>
-            {balanceHidden
-              ? '••••'
-              : `${formatBareNumber(debtSummary.payable, data.settings.numberFormat)} ${shortCurrencySymbol(debtsCurrency)}`}
-          </strong>
-        </div>
-        <ChevronLeft size={19} className="fintech-debt-chevron" aria-hidden="true" />
-      </button>
+      {/* Swipeable promotional banners carousel (auto-advances every 30s) */}
+      <PromoBannerCarousel onNavigate={onNavigate} />
 
       {/* 3x2 Quick Action Tile Grid */}
       <section className="fintech-home-tiles" aria-label="الخدمات السريعة">
@@ -552,54 +480,29 @@ export function DashboardPage({
         ))}
       </section>
 
-      {/* Secondary quick utilities & recent feed */}
+      {/* Recent transactions feed */}
       <section className="fintech-home-lower">
         <div className="fintech-lower-card">
           <div className="fintech-lower-head">
-            <h2>أدوات سريعة</h2>
-            <button type="button" className="fintech-link-btn" onClick={() => onNavigate('services')}>
-              كل الخدمات <ArrowLeft size={14} />
-            </button>
-          </div>
-          <div className="fintech-utility-list">
-            <button type="button" className="fintech-utility-row" onClick={() => onNavigate('batch')}>
-              <span className="fintech-utility-icon"><DuoBatch size={26} /></span>
-              <span>
-                <strong>التسجيل المتعدد والجرد</strong>
-                <small>سجّل عدة عمليات وديون بتواريخ مختلفة دفعة واحدة</small>
-              </span>
-              <ChevronLeft size={17} className="fintech-menu-chevron" />
-            </button>
-            <button type="button" className="fintech-utility-row" onClick={() => onNavigate('assistant')}>
-              <span className="fintech-utility-icon"><DuoBot size={26} /></span>
-              <span>
-                <strong>المساعد الذكي أوفلاين</strong>
-                <small>ابحث عن حساب أي شخص بين تاريخين فوراً</small>
-              </span>
-              <ChevronLeft size={17} className="fintech-menu-chevron" />
-            </button>
-            <button type="button" className="fintech-utility-row" onClick={() => onNavigate('invoices')}>
-              <span className="fintech-utility-icon"><DuoInvoices size={26} /></span>
-              <span>
-                <strong>الفواتير وتصدير PDF</strong>
-                <small>فواتير ملونة حسب التاريخ قابلة للتنزيل</small>
-              </span>
-              <ChevronLeft size={17} className="fintech-menu-chevron" />
-            </button>
-          </div>
-        </div>
-
-        <div className="fintech-lower-card">
-          <div className="fintech-lower-head">
-            <h2>أحدث العمليات</h2>
-            <button type="button" className="fintech-link-btn" onClick={() => onNavigate('transactions')}>
-              عرض الكل <ArrowLeft size={14} />
-            </button>
+            <h2>العمليات</h2>
+            <div className="fintech-lower-head-actions">
+              {visibleAccounts[activeIndex] && (
+                <button
+                  type="button"
+                  className="fintech-link-btn"
+                  onClick={() => onOpenAccountStatement(visibleAccounts[activeIndex].id)}
+                >
+                  كشف حساب
+                </button>
+              )}
+              <button type="button" className="fintech-link-btn" onClick={() => onNavigate('transactions')}>
+                الكل
+              </button>
+            </div>
           </div>
           {recentTransactions.length === 0 ? (
             <div className="fintech-empty-inline">
-              <p>لا توجد عمليات مسجلة بعد.</p>
-              <Button size="sm" onClick={() => onQuickCreate('batch')}>ابدأ بالتسجيل المتعدد</Button>
+              <p>لا عمليات بعد. سجّل أول حركة من الزر الدائري في الأسفل.</p>
             </div>
           ) : (
             <div className="fintech-recent-list">
@@ -611,7 +514,11 @@ export function DashboardPage({
                     key={tx.id}
                     type="button"
                     className="fintech-recent-row"
-                    onClick={() => onNavigate('transactions')}
+                    onClick={() => {
+                      const canDirectEdit = !tx.debtId && !tx.invoiceId && !tx.transferId && !tx.reversalOf && tx.status !== 'reversed'
+                      if (canDirectEdit && onEditTransaction) onEditTransaction(tx.id)
+                      else onNavigate('transactions')
+                    }}
                   >
                     <span className={`fintech-recent-dir ${incoming ? 'in' : 'out'}`}>
                       {incoming ? <DuoArrowIn size={26} /> : <DuoArrowOut size={26} />}
@@ -633,31 +540,6 @@ export function DashboardPage({
           )}
         </div>
       </section>
-
-      <Modal
-        open={!!colorTarget}
-        onClose={() => setColorTarget(null)}
-        title={colorTarget ? `لون البطاقة · ${colorTarget.name}` : 'لون البطاقة'}
-      >
-        {colorTarget && (
-          <div className="form-stack">
-            <AccountColorPicker
-              value={colorDraft}
-              customColors={data.settings.customAccountColors}
-              onChange={setColorDraft}
-              onAddCustomColor={onAddCustomColor ? (hex) => void onAddCustomColor(hex) : undefined}
-              onRemoveCustomColor={onRemoveCustomColor ? (hex) => void onRemoveCustomColor(hex) : undefined}
-              label="اختر لوناً جاهزاً أو أضف لونك الخاص"
-            />
-            <div className="modal-actions">
-              <Button variant="outline" onClick={() => setColorTarget(null)}>إلغاء</Button>
-              <Button onClick={() => void applyQuickColor()} disabled={colorBusy}>
-                {colorBusy ? 'جارٍ الحفظ...' : 'اعتماد اللون'}
-              </Button>
-            </div>
-          </div>
-        )}
-      </Modal>
     </div>
   )
 }

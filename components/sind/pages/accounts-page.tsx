@@ -2,16 +2,15 @@
 
 import { useEffect, useMemo, useState, type CSSProperties, type DragEvent, type FormEvent } from 'react'
 import {
-  Archive, ArrowLeftRight, Check, Download, EyeOff, Plus, Printer, Search,
+  Archive, ArrowLeftRight, ArrowRight, Check, Download, EyeOff, FileDown, Plus, Printer, Search,
 } from 'lucide-react'
-import { CURRENCY_OPTIONS, type FinancialAccount, type FinancialAccountType, type Transaction, type VaultData } from '@/lib/sind/types'
-import { ACCOUNT_PRESET_COLORS } from '@/lib/sind/colors'
+import { CURRENCY_OPTIONS, type DocumentFile, type FinancialAccount, type FinancialAccountType, type Transaction, type VaultData } from '@/lib/sind/types'
 import { accountBalance, accountCurrencies, accountMovement, accountOpeningBalance, formatDate, formatMoney, localIsoDate, newId, roundMoney, transactionCurrency, transactionDelta } from '@/lib/sind/calculations'
+import { collectOperationsInDateRange } from '@/lib/sind/batch'
+import { renderOperationsPdf, triggerBlobDownload } from '@/lib/sind/invoice-pdf'
 import { exportExcel, localToday, printDocument } from '@/lib/sind/browser'
-import { AmountWordsHint, BrandMark, Button, EmptyState, Field, Modal, PageHeading, Panel, StatusBadge } from '../ui'
+import { AmountWordsHint, BrandMark, Button, EmptyState, Field, Modal, Panel, StatusBadge } from '../ui'
 import { AccountCard } from './account-card'
-import { AccountsCarousel } from './accounts-carousel'
-import { AccountColorPicker } from './account-color-picker'
 
 const accountTypeOptions: { value: FinancialAccountType; label: string }[] = [
   { value: 'cash', label: 'نقدي' },
@@ -51,12 +50,10 @@ type TransferFormState = {
 
 export function FinancialAccountsPage({
   data,
+  onBack,
   onSaveAccount,
   onReorder,
   onTransfer,
-  onSaveAccountColor,
-  onAddCustomColor,
-  onRemoveCustomColor,
   editRequest,
   onEditRequestHandled,
   statementRequest,
@@ -66,14 +63,18 @@ export function FinancialAccountsPage({
   transferFromRequest,
   onTransferFromRequestHandled,
   onQuickTransactionForAccount,
+  onSaveDocument,
+  onNotify,
+  initialFilter = 'all',
 }: {
   data: VaultData
+  onBack?: () => void
   onSaveAccount: (account: FinancialAccount) => Promise<void>
   onReorder: (fromId: string, toId: string) => Promise<void>
   onTransfer: (transactions: Transaction[]) => Promise<void>
-  onSaveAccountColor: (account: FinancialAccount, color: string) => Promise<void>
-  onAddCustomColor: (color: string) => Promise<void>
-  onRemoveCustomColor: (color: string) => Promise<void>
+  onSaveAccountColor?: (account: FinancialAccount, color: string) => Promise<void>
+  onAddCustomColor?: (color: string) => Promise<void>
+  onRemoveCustomColor?: (color: string) => Promise<void>
   editRequest: { accountId: string; id: number } | null
   onEditRequestHandled: (id: number) => void
   statementRequest: { accountId: string; id: number } | null
@@ -83,8 +84,14 @@ export function FinancialAccountsPage({
   transferFromRequest?: { accountId: string; id: number } | null
   onTransferFromRequestHandled?: (id: number) => void
   onQuickTransactionForAccount?: (accountId: string) => void
+  onSaveDocument?: (file: DocumentFile) => Promise<void>
+  onNotify?: (message: string) => void
+  initialFilter?: 'all' | 'cash' | 'wallet' | 'bank' | 'hidden' | 'archived'
 }) {
-  const [filter, setFilter] = useState<'all' | 'cash' | 'wallet' | 'hidden' | 'archived'>('all')
+  const [filter, setFilter] = useState<'all' | 'cash' | 'wallet' | 'bank' | 'hidden' | 'archived'>(initialFilter)
+  useEffect(() => {
+    setFilter(initialFilter)
+  }, [initialFilter])
   const [search, setSearch] = useState('')
   const [accountForm, setAccountForm] = useState<AccountFormState | null>(null)
   const [transferOpen, setTransferOpen] = useState(false)
@@ -94,8 +101,6 @@ export function FinancialAccountsPage({
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [draggedId, setDraggedId] = useState('')
-  const [quickColorTarget, setQuickColorTarget] = useState<FinancialAccount | null>(null)
-  const [quickColorDraft, setQuickColorDraft] = useState('')
   const [transfer, setTransfer] = useState<TransferFormState>(() => emptyTransfer(data))
   const nowDate = localIsoDate(new Date())
   const sortedAccounts = useMemo(() => [...data.accounts].sort((a, b) => a.order - b.order || a.createdAt.localeCompare(b.createdAt)), [data.accounts])
@@ -104,8 +109,9 @@ export function FinancialAccountsPage({
     const term = search.trim().toLocaleLowerCase('ar')
     if (filter === 'archived' && !account.archived) return false
     if (filter === 'hidden' && (!account.hidden || account.archived)) return false
-    if (filter === 'cash' && (account.type === 'wallet' || account.archived)) return false
+    if (filter === 'cash' && (account.type === 'wallet' || account.type === 'bank' || account.archived)) return false
     if (filter === 'wallet' && (account.type !== 'wallet' || account.archived)) return false
+    if (filter === 'bank' && (account.type !== 'bank' || account.archived)) return false
     return !term || `${account.name} ${account.identifier ?? ''} ${accountCurrencies(account).join(' ')}`.toLocaleLowerCase('ar').includes(term)
   })
   const activeBalances = useMemo(() => {
@@ -158,7 +164,7 @@ export function FinancialAccountsPage({
       currency: account?.currency ?? data.settings.defaultCurrency,
       currencies,
       openingBalances: Object.fromEntries(currencies.map((currency) => [currency, String(account ? accountOpeningBalance(account, currency) : 0)])),
-      color: account?.color ?? ACCOUNT_PRESET_COLORS[0].value,
+      color: account?.color ?? '#dc0a32',
       identifier: account?.identifier ?? '',
     }
   }
@@ -216,19 +222,6 @@ export function FinancialAccountsPage({
       toCurrency: to?.currency ?? data.settings.defaultCurrency,
     })
     setTransferOpen(true)
-  }
-
-  async function applyQuickGridColor() {
-    if (!quickColorTarget || !quickColorDraft) return
-    setSaving(true)
-    try {
-      await onSaveAccountColor(quickColorTarget, quickColorDraft)
-      setQuickColorTarget(null)
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'تعذر تحديث لون الحساب.')
-    } finally {
-      setSaving(false)
-    }
   }
 
   function closeAccountForm() {
@@ -386,76 +379,101 @@ export function FinancialAccountsPage({
 
   const visibleAccountCount = activeAccounts.filter((account) => !account.hidden).length
 
-  return <div className="page-content">
+  return <div className="page-content fintech-page accounts-hub-page">
+    <header className="fintech-page-header accounts-hub-header">
+      <div className="fintech-header-title-row">
+        {onBack && (
+          <button type="button" className="fintech-back-btn" onClick={onBack} aria-label="رجوع">
+            <ArrowRight size={20} />
+          </button>
+        )}
+        <div>
+          <h1>الحسابات والمحافظ</h1>
+          <small className="accounts-hub-subtitle">{visibleAccountCount} ظاهر · {activeAccounts.length} نشط</small>
+        </div>
+      </div>
+      <div className="accounts-hub-header-actions">
+        <Button size="sm" variant="outline" onClick={() => openTransfer()} disabled={activeAccounts.length < 2}>
+          <ArrowLeftRight size={15} /> حوالة
+        </Button>
+        <Button size="sm" onClick={() => { setError(''); setAccountForm(emptyAccountForm()) }}>
+          <Plus size={15} /> حساب جديد
+        </Button>
+      </div>
+    </header>
+
     {error && <div className="form-error" role="alert">{error}</div>}
-    <AccountsCarousel
-      accounts={activeAccounts}
-      data={data}
-      eyebrow="بطاقات سريعة"
-      title="تبديل الحسابات بالسحب"
-      subtitle={`${activeAccounts.length} حساب نشط · اسحب يميناً أو يساراً لسحب بيانات الحساب وتنفيذ العمليات مباشرة`}
-      primaryActionLabel="حساب جديد"
-      onPrimaryAction={() => { setError(''); setAccountForm(emptyAccountForm()) }}
-      onStatement={(accountId) => setSelectedAccountId(accountId)}
-      onEdit={(accountId) => {
-        const account = data.accounts.find((item) => item.id === accountId)
-        if (account) openEdit(account)
-      }}
-      onHide={(accountId) => {
-        const account = data.accounts.find((item) => item.id === accountId)
-        if (account) void toggleHidden(account)
-      }}
-      onReorder={(fromId, toId) => void reorder(fromId, toId)}
-      onSaveAccountColor={onSaveAccountColor}
-      onAddCustomColor={onAddCustomColor}
-      onRemoveCustomColor={onRemoveCustomColor}
-      onTransferFromAccount={(accountId) => openTransfer(accountId)}
-      onQuickTransactionForAccount={onQuickTransactionForAccount}
-    />
 
-    <PageHeading
-      eyebrow="إدارة الأموال"
-      title="الحسابات والمحافظ"
-      description="المبالغ الإجمالية، تبديل الحسابات بالسحب، التلوين المخصص، والتحويل المتوازن بين الحسابات."
-      action={<div className="heading-actions"><Button variant="outline" onClick={() => openTransfer()} disabled={activeAccounts.length < 2}><ArrowLeftRight size={16} /> حوالة داخلية</Button><Button onClick={() => { setError(''); setAccountForm(emptyAccountForm()) }}><Plus size={17} /> حساب جديد</Button></div>}
-    />
-
-    <section className="balance-currency-strip" aria-label="المبالغ والأرصدة حسب العملة">
-      <div className="balance-currency-copy"><span className="eyebrow">المبالغ والأرصدة</span><strong>أرصدة منفصلة حسب كل عملة دون دمج</strong></div>
-      <div className="balance-currency-values">{activeBalances.map(({ currency, balance }) => <div key={currency}><small>{currency === 'YER' ? 'الريال اليمني' : currency}</small><strong>{formatMoney(balance, currency, data.settings.numberFormat)}</strong></div>)}</div>
+    <section className="balance-currency-strip" aria-label="إجمالي الأرصدة حسب العملة">
+      <div className="balance-currency-copy">
+        <span className="eyebrow">إجمالي الأرصدة</span>
+        <strong>أرصدة منفصلة لكل عملة</strong>
+      </div>
+      <div className="balance-currency-values">
+        {activeBalances.map(({ currency, balance }) => (
+          <div key={currency}>
+            <small>{currency === 'YER' ? 'الريال اليمني' : currency}</small>
+            <strong>{formatMoney(balance, currency, data.settings.numberFormat)}</strong>
+          </div>
+        ))}
+      </div>
     </section>
+
     <div className="account-management-toolbar">
       <div className="account-filter-pills" role="group" aria-label="تصفية الحسابات">
-        {([['all', 'الكل'], ['cash', 'نقدي وصناديق'], ['wallet', 'المحافظ'], ['hidden', 'المخفية'], ['archived', 'المؤرشفة']] as const).map(([value, label]) => <button key={value} type="button" className={filter === value ? 'filter-pill filter-pill-active' : 'filter-pill'} onClick={() => setFilter(value)}>{label}</button>)}
+        {([['all', 'الكل'], ['cash', 'نقد'], ['wallet', 'محافظ'], ['bank', 'بنوك'], ['hidden', 'المخفية'], ['archived', 'المؤرشفة']] as const).map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            className={filter === value ? 'filter-pill filter-pill-active' : 'filter-pill'}
+            onClick={() => setFilter(value)}
+          >
+            {label}
+          </button>
+        ))}
       </div>
-      <label className="inline-search account-search"><Search size={16} /><input value={search} onChange={(event) => setSearch(event.target.value)} aria-label="البحث في الحسابات" placeholder="ابحث باسم الحساب أو المعرف..." /></label>
-    </div>
-    <div className="account-count-row"><strong>{visibleAccountCount} حساب نشط</strong><span>{activeAccounts.length} نشط · {data.accounts.filter((account) => account.archived).length} مؤرشف</span></div>
-    {filteredAccounts.length === 0 ? <Panel><EmptyState title="لا توجد حسابات مطابقة" description="غيّر التصفية أو أضف حساباً جديداً." action={filter === 'all' ? <Button onClick={() => setAccountForm(emptyAccountForm())}><Plus size={16} /> إضافة حساب</Button> : undefined} /></Panel> : <div className="account-management-grid">
-      {filteredAccounts.map((account) => <div className={`account-management-item ${draggedId === account.id ? 'account-dragging' : ''}`} key={account.id}>
-        <AccountCard
-          account={account}
-          data={data}
-          onStatement={() => setSelectedAccountId(account.id)}
-          onEdit={() => openEdit(account)}
-          onColorPick={() => {
-            setQuickColorTarget(account)
-            setQuickColorDraft(account.color)
-          }}
-          onHide={() => void toggleHidden(account)}
-          onMove={(direction) => void moveAccount(account, direction)}
-          onDragStart={(event) => handleDragStart(event, account.id)}
-          onDragOver={handleDragOver}
-          onDrop={(event) => handleDrop(event, account.id)}
+      <label className="inline-search account-search">
+        <Search size={16} />
+        <input
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          aria-label="البحث في الحسابات"
+          placeholder="ابحث باسم الحساب..."
         />
-        <div className="account-manager-actions">
-          {account.hidden && !account.archived && <span><EyeOff size={14} /> مخفي عن الرئيسية</span>}
-          {account.archived && <StatusBadge tone="neutral">مؤرشف</StatusBadge>}
-          <button type="button" onClick={() => void toggleArchived(account)}><Archive size={14} />{account.archived ? 'إلغاء الأرشفة' : 'أرشفة الحساب'}</button>
-        </div>
-      </div>)}
-    </div>}
-    <Panel className="transfer-help-panel"><span className="transfer-help-icon"><ArrowLeftRight size={18} /></span><span><strong>الحوالات الداخلية لا تُحتسب إيراداً أو مصروفاً</strong><small>تُسجّل قيود الإرسال والاستلام معاً داخل حفظ واحد، وتُطلب قيمة صرف صريحة بين العملات.</small></span><Button variant="outline" onClick={() => openTransfer()} disabled={activeAccounts.length < 2}>إنشاء حوالة</Button></Panel>
+      </label>
+    </div>
+
+    {filteredAccounts.length === 0 ? (
+      <Panel>
+        <EmptyState
+          title="لا توجد حسابات مطابقة"
+          description="غيّر التصفية أو أضف حساباً جديداً."
+          action={filter === 'all' ? <Button onClick={() => setAccountForm(emptyAccountForm())}><Plus size={16} /> إضافة حساب</Button> : undefined}
+        />
+      </Panel>
+    ) : (
+      <div className="account-management-grid acc-grid-v2">
+        {filteredAccounts.map((account) => (
+          <div className={`account-management-item ${draggedId === account.id ? 'account-dragging' : ''}`} key={account.id}>
+            <AccountCard
+              account={account}
+              data={data}
+              canTransfer={activeAccounts.length >= 2}
+              onStatement={() => setSelectedAccountId(account.id)}
+              onEdit={() => openEdit(account)}
+              onQuickTransaction={onQuickTransactionForAccount ? () => onQuickTransactionForAccount(account.id) : undefined}
+              onTransfer={() => openTransfer(account.id)}
+              onArchive={() => void toggleArchived(account)}
+              onHide={() => void toggleHidden(account)}
+              onMove={(direction) => void moveAccount(account, direction)}
+              onDragStart={(event) => handleDragStart(event, account.id)}
+              onDragOver={handleDragOver}
+              onDrop={(event) => handleDrop(event, account.id)}
+            />
+          </div>
+        ))}
+      </div>
+    )}
 
     <Modal open={!!accountForm} onClose={closeAccountForm} title={data.accounts.some((account) => account.id === accountForm?.id) ? 'تعديل الحساب' : 'إضافة حساب جديد'}>
       {accountForm && <form className="form-stack" onSubmit={saveAccount}>
@@ -475,14 +493,6 @@ export function FinancialAccountsPage({
           return <Field key={currency} label={`الرصيد الافتتاحي · ${currency}`} hint={locked ? `لا يمكن تعديل رصيد ${currency} بعد تسجيل حركات بهذه العملة.` : 'رصيد تأسيسي مستقل لا يُسجل كإيراد.'}><input className="form-input" type="number" inputMode="decimal" step="0.01" value={openingVal} disabled={locked} onChange={(event) => setAccountForm({ ...accountForm, openingBalances: { ...accountForm.openingBalances, [currency]: event.target.value } })} /><AmountWordsHint value={openingVal} currency={currency} /></Field>
         })}</div>
         {accountForm.type === 'wallet' && <Field label="رقم أو معرّف المحفظة (اختياري)"><input className="form-input" dir="auto" value={accountForm.identifier} onChange={(event) => setAccountForm({ ...accountForm, identifier: event.target.value })} maxLength={80} placeholder="رقم المحفظة أو المعرّف" /></Field>}
-        <AccountColorPicker
-          value={accountForm.color}
-          customColors={data.settings.customAccountColors}
-          onChange={(color) => setAccountForm({ ...accountForm, color })}
-          onAddCustomColor={(hex) => void onAddCustomColor(hex)}
-          onRemoveCustomColor={(hex) => void onRemoveCustomColor(hex)}
-          label="لون البطاقة (أو أضف لوناً مخصصاً)"
-        />
         {error && <div className="form-error" role="alert">{error}</div>}
         <div className="modal-actions"><Button variant="outline" onClick={closeAccountForm}>إلغاء</Button><Button type="submit" disabled={saving}>{saving ? 'جارٍ الحفظ...' : 'حفظ الحساب'}</Button></div>
       </form>}
@@ -518,40 +528,92 @@ export function FinancialAccountsPage({
       </form>
     </Modal>
 
-    <Modal open={!!quickColorTarget} onClose={() => setQuickColorTarget(null)} title={quickColorTarget ? `تخصيص لون · ${quickColorTarget.name}` : 'تخصيص لون الحساب'}>
-      {quickColorTarget && (
-        <div className="form-stack">
-          <AccountColorPicker
-            value={quickColorDraft}
-            customColors={data.settings.customAccountColors}
-            onChange={setQuickColorDraft}
-            onAddCustomColor={(hex) => void onAddCustomColor(hex)}
-            onRemoveCustomColor={(hex) => void onRemoveCustomColor(hex)}
-            label="اختر لوناً جاهزاً أو أضف لونك الخاص"
-          />
-          <div className="modal-actions">
-            <Button variant="outline" onClick={() => setQuickColorTarget(null)}>إلغاء</Button>
-            <Button onClick={() => void applyQuickGridColor()} disabled={saving}>{saving ? 'جارٍ الحفظ...' : 'اعتماد اللون'}</Button>
-          </div>
-        </div>
-      )}
-    </Modal>
-
     <Modal open={!!selectedAccount} onClose={() => setSelectedAccountId('')} title={selectedAccount ? `كشف حساب ${selectedAccount.name}` : 'كشف الحساب'} wide>
-      {selectedAccount && <AccountStatement data={data} account={selectedAccount} currency={selectedCurrency} onCurrencyChange={setSelectedAccountCurrency} transactions={accountTransactions} onExport={() => exportStatement(selectedAccount)} onPrint={printDocument} />}
+      {selectedAccount && (
+        <AccountStatement
+          data={data}
+          account={selectedAccount}
+          currency={selectedCurrency}
+          onCurrencyChange={setSelectedAccountCurrency}
+          transactions={accountTransactions}
+          onExport={() => exportStatement(selectedAccount)}
+          onPrint={printDocument}
+          onSaveDocument={onSaveDocument}
+          onNotify={onNotify}
+        />
+      )}
     </Modal>
     <div className={`print-only ${selectedAccount ? 'print-only-active' : ''}`} aria-hidden="true">{selectedAccount && <AccountStatementPrint data={data} account={selectedAccount} currency={selectedCurrency} transactions={accountTransactions} />}</div>
   </div>
 }
 
-function AccountStatement({ data, account, currency, onCurrencyChange, transactions, onExport, onPrint }: { data: VaultData; account: FinancialAccount; currency: string; onCurrencyChange: (currency: string) => void; transactions: Transaction[]; onExport: () => void; onPrint: () => void }) {
+function AccountStatement({
+  data,
+  account,
+  currency,
+  onCurrencyChange,
+  transactions,
+  onExport,
+  onPrint,
+  onSaveDocument,
+  onNotify,
+}: {
+  data: VaultData
+  account: FinancialAccount
+  currency: string
+  onCurrencyChange: (currency: string) => void
+  transactions: Transaction[]
+  onExport: () => void
+  onPrint: () => void
+  onSaveDocument?: (file: DocumentFile) => Promise<void>
+  onNotify?: (message: string) => void
+}) {
+  const [pdfBusy, setPdfBusy] = useState(false)
+  const [pdfError, setPdfError] = useState('')
   const movement = accountMovement(data, account.id, '0000-01-01', '9999-12-31', currency)
   const openingBalance = accountOpeningBalance(account, currency)
   const availableCurrencies = accountCurrencies(account)
+
+  async function handleExportFullPdf() {
+    setPdfError('')
+    setPdfBusy(true)
+    try {
+      const ops = collectOperationsInDateRange(data, {
+        accountId: account.id,
+        currency,
+        category: 'all',
+        includeTransfers: true,
+      })
+      if (!ops.length) {
+        setPdfError('لا توجد عمليات لهذا الحساب والعملة لتصديرها.')
+        return
+      }
+      const { blob, filename, documentFile } = await renderOperationsPdf(data, {
+        operations: ops,
+        title: `كشف حساب كامل · ${account.name}`,
+        accountName: account.name,
+        partyName: data.profile.displayName.trim() || account.name,
+        currency,
+        accent: data.settings.invoiceAccent ?? 'rose',
+        openingBalance,
+      })
+      triggerBlobDownload(blob, filename)
+      if (onSaveDocument) {
+        await onSaveDocument(documentFile).catch(() => undefined)
+      }
+      onNotify?.(`تم تصدير وحفظ كشف حساب ${account.name} كامل (${ops.length} عملية) بصيغة PDF.`)
+    } catch (caught) {
+      setPdfError(caught instanceof Error ? caught.message : 'تعذر تصدير ملف PDF.')
+    } finally {
+      setPdfBusy(false)
+    }
+  }
+
   return <div className="account-statement">
     {availableCurrencies.length > 1 && <div className="statement-currency-filter"><Field label="عملة كشف الحساب"><select className="form-input" value={currency} onChange={(event) => onCurrencyChange(event.target.value)}>{availableCurrencies.map((item) => <option key={item} value={item}>{item}</option>)}</select></Field></div>}
     <div className="statement-summary-strip"><div><small>الرصيد الافتتاحي</small><strong>{formatMoney(openingBalance, currency, data.settings.numberFormat)}</strong></div><div><small>إجمالي الداخل</small><strong className="text-green">{formatMoney(movement.input, currency, data.settings.numberFormat)}</strong></div><div><small>إجمالي الخارج</small><strong className="text-amber">{formatMoney(movement.output, currency, data.settings.numberFormat)}</strong></div><div><small>الرصيد الحالي</small><strong>{formatMoney(accountBalance(data, account, currency), currency, data.settings.numberFormat)}</strong></div></div>
-    <div className="account-statement-toolbar"><span>كشف كامل · {transactions.length} حركة · {currency === 'YER' ? 'الريال اليمني' : currency}</span><div><Button variant="outline" onClick={onPrint}><Printer size={15} /> طباعة / PDF</Button><Button variant="outline" onClick={onExport}><Download size={15} /> Excel</Button></div></div>
+    <div className="account-statement-toolbar"><span>كشف كامل · {transactions.length} حركة · {currency === 'YER' ? 'الريال اليمني' : currency}</span><div><Button onClick={() => void handleExportFullPdf()} disabled={!transactions.length || pdfBusy}><FileDown size={15} /> {pdfBusy ? 'جارٍ التجهيز...' : 'تصدير PDF مجدولة'}</Button><Button variant="outline" onClick={onPrint}><Printer size={15} /> طباعة</Button><Button variant="outline" onClick={onExport}><Download size={15} /> Excel</Button></div></div>
+    {pdfError && <div className="form-error" role="alert">{pdfError}</div>}
     {transactions.length === 0 ? <EmptyState title="لا توجد حركات لهذه العملة" description="يظهر الرصيد الافتتاحي هنا بشكل مستقل حتى تسجّل أول عملية." /> : <div className="data-table-wrap"><table className="data-table account-statement-table"><thead><tr><th>التاريخ والوقت</th><th>البيان</th><th>نوع الحركة</th><th>الحساب المقابل</th><th>المبلغ</th></tr></thead><tbody>{transactions.map((transaction) => {
       const delta = transactionDelta(transaction.kind, transaction.amount, transaction.direction)
       return <tr key={transaction.id}><td>{formatDate(`${transaction.date}T${transaction.time || '12:00'}`, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }, data.settings.dateFormat)}</td><td><strong>{transaction.description || transaction.category || 'حركة مالية'}</strong>{transaction.note && <small className="table-subtext">{transaction.note}</small>}</td><td>{transactionLabel(transaction.kind)}</td><td>{data.accounts.find((item) => item.id === transaction.relatedAccountId)?.name ?? '—'}</td><td><strong className={delta > 0 ? 'text-green' : delta < 0 ? 'text-amber' : ''}>{delta > 0 ? '+' : delta < 0 ? '−' : ''}{formatMoney(transaction.amount, transaction.currency ?? currency, data.settings.numberFormat)}</strong></td></tr>

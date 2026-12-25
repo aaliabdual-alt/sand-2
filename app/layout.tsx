@@ -5,7 +5,6 @@ export const metadata: Metadata = {
   title: 'سند | الحسابات والديون الذكية',
   description: 'سند تطبيق مالي عربي مستقل لإدارة الحسابات والديون والحركات والفواتير، يحفظ بياناتك محلياً بصورة مشفّرة ويعمل دون إنترنت.',
   applicationName: 'سند',
-  generator: 'v0.app',
   manifest: '/manifest.webmanifest',
   appleWebApp: {
     capable: true,

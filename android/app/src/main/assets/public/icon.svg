@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <radialGradient id="sindBg" cx="50%" cy="38%" r="65%">
+      <stop offset="0%" stop-color="#1e8660"/>
+      <stop offset="100%" stop-color="#083425"/>
+    </radialGradient>
+    <linearGradient id="sindGold" x1="94" y1="59" x2="418" y2="453" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f7dc94"/>
+      <stop offset="50%" stop-color="#f0c259"/>
+      <stop offset="100%" stop-color="#b98322"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#sindBg)"/>
+  <rect x="14" y="14" width="484" height="484" rx="108" stroke="url(#sindGold)" stroke-opacity="0.45" stroke-width="4"/>
+  <path d="M256 59 L418 110 V251 C418 352 348 421 256 453 C164 421 94 352 94 251 V110 Z"
+        fill="#093b2a" fill-opacity="0.55" stroke="url(#sindGold)" stroke-width="10" stroke-linejoin="round"/>
+  <path d="M256 81 L396 125 V249 C396 335 336 395 256 425 C176 395 116 335 116 249 V125 Z"
+        stroke="#ffffff" stroke-opacity="0.18" stroke-width="3" stroke-linejoin="round"/>
+  <rect x="216" y="127" width="80" height="11" rx="5.5" fill="url(#sindGold)"/>
+  <path d="M351 190 V258 M306 190 V258 M261 190 V258 M351 258 H261 C261 313 236 342 205 342 C174 342 152 313 152 258 V231"
+        stroke="#ffffff" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="205" cy="271" r="14" fill="url(#sindGold)"/>
+</svg>

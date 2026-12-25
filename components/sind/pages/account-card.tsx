@@ -1,21 +1,25 @@
 'use client'
 
 import {
+  Archive,
+  ArrowLeftRight,
   Banknote,
   ChevronLeft,
   ChevronRight,
   Eye,
   EyeOff,
+  FileText,
   GripVertical,
   Landmark,
-  Palette,
   Pencil,
+  Plus,
   Smartphone,
   WalletCards,
 } from 'lucide-react'
 import type { CSSProperties, DragEvent } from 'react'
 import type { FinancialAccount, VaultData } from '@/lib/sind/types'
 import { accountBalance, accountCurrencies, formatMoney, roundMoney, transactionCurrency } from '@/lib/sind/calculations'
+import { CardArcPattern } from './card-arc-pattern'
 
 const accountIcons = {
   cash: WalletCards,
@@ -28,15 +32,19 @@ const accountLabels = {
   cash: 'نقدي',
   box: 'صندوق',
   bank: 'بنك',
-  wallet: 'محفظة إلكترونية',
+  wallet: 'محفظة',
 } as const
 
 export function AccountCard({
   account,
   data,
   isActive,
+  canTransfer = false,
   onStatement,
   onEdit,
+  onQuickTransaction,
+  onTransfer,
+  onArchive,
   onColorPick,
   onHide,
   onMove,
@@ -47,8 +55,12 @@ export function AccountCard({
   account: FinancialAccount
   data: VaultData
   isActive?: boolean
+  canTransfer?: boolean
   onStatement: () => void
   onEdit: () => void
+  onQuickTransaction?: () => void
+  onTransfer?: () => void
+  onArchive?: () => void
   onColorPick?: () => void
   onHide?: () => void
   onMove?: (direction: -1 | 1) => void
@@ -100,46 +112,70 @@ export function AccountCard({
 
   return (
     <article
-      className={`account-card ${isActive ? 'account-card-active' : ''}`}
-      style={{ '--account-color': account.color } as CSSProperties}
+      className={`acc-card-v2 ${isActive ? 'is-active' : ''} ${account.archived ? 'is-archived' : ''}`}
+      style={{ '--account-color': '#dc0a32' } as CSSProperties}
       onDragOver={onDragOver}
       onDrop={onDrop}
       aria-label={`${account.name}، رصيد ${formatMoney(balance, account.currency, data.settings.numberFormat)}`}
     >
-      <div className="account-card-top">
-        <span className="account-card-icon"><Icon size={19} aria-hidden="true" /></span>
-        <span className="account-card-type">{accountLabels[account.type]}</span>
-        <span className="account-card-currency">{account.currency === 'YER' ? 'ر.ي.' : account.currency}</span>
-        {onMove && (
-          <span className="account-card-reorder">
-            <button type="button" aria-label={`نقل ${account.name} إلى الموضع السابق`} onClick={() => onMove(-1)}>
-              <ChevronRight size={14} />
+      <CardArcPattern className="acc-card-v2-arc" />
+      <div className="acc-card-v2-head">
+        <div className="acc-card-v2-identity">
+          <span className="acc-card-v2-icon" aria-hidden="true"><Icon size={18} /></span>
+          <div className="acc-card-v2-titles">
+            <strong title={account.name}>{account.name}</strong>
+            <small>
+              {accountLabels[account.type]} · {account.currency === 'YER' ? 'ر.ي' : account.currency}
+              {account.hidden && !account.archived ? ' · مخفي' : ''}
+              {account.archived ? ' · مؤرشف' : ''}
+            </small>
+          </div>
+        </div>
+        <div className="acc-card-v2-tools">
+          {onHide && !account.archived && (
+            <button type="button" onClick={onHide} aria-label={`${account.hidden ? 'إظهار' : 'إخفاء'} ${account.name}`} title={account.hidden ? 'إظهار' : 'إخفاء'}>
+              {account.hidden ? <Eye size={14} /> : <EyeOff size={14} />}
             </button>
-            <button type="button" aria-label={`نقل ${account.name} إلى الموضع التالي`} onClick={() => onMove(1)}>
-              <ChevronLeft size={14} />
+          )}
+          {onArchive && (
+            <button type="button" onClick={onArchive} aria-label={`${account.archived ? 'استعادة' : 'أرشفة'} ${account.name}`} title={account.archived ? 'استعادة' : 'أرشفة'}>
+              <Archive size={14} />
             </button>
-            <span
-              className="account-drag-handle"
-              draggable={Boolean(onDragStart)}
-              onDragStart={onDragStart}
-              title="اسحب هذا المقبض لترتيب البطاقة"
-              aria-hidden={!onDragStart}
-            >
-              <GripVertical size={16} />
-            </span>
-          </span>
-        )}
+          )}
+          {onMove && !account.archived && (
+            <>
+              <button type="button" aria-label={`نقل ${account.name} يميناً`} onClick={() => onMove(-1)} title="تقديم">
+                <ChevronRight size={14} />
+              </button>
+              <button type="button" aria-label={`نقل ${account.name} يساراً`} onClick={() => onMove(1)} title="تأخير">
+                <ChevronLeft size={14} />
+              </button>
+              <span
+                className="acc-card-v2-grip"
+                draggable={Boolean(onDragStart)}
+                onDragStart={onDragStart}
+                title="اسحب للترتيب"
+                aria-hidden={!onDragStart}
+              >
+                <GripVertical size={14} />
+              </span>
+            </>
+          )}
+        </div>
       </div>
 
-      <div className="account-card-name" title={account.name}>{account.name}</div>
-      {account.identifier && <div className="account-card-identifier" dir="auto">{account.identifier}</div>}
-      <div className="account-card-balance-label">الرصيد الحالي</div>
-      <strong className="account-card-balance" dir="auto">{formatMoney(balance, account.currency, data.settings.numberFormat)}</strong>
+      <div className="acc-card-v2-balance-block">
+        <span className="acc-card-v2-balance-label">الرصيد الحالي</span>
+        <strong className="acc-card-v2-balance" dir="auto">
+          {formatMoney(balance, account.currency, data.settings.numberFormat)}
+        </strong>
+        {account.identifier && <small className="acc-card-v2-id" dir="auto">{account.identifier}</small>}
+      </div>
 
       {secondaryBalances.length > 0 && (
-        <div className="account-card-secondary-balances" aria-label="أرصدة العملات الأخرى">
+        <div className="acc-card-v2-extra-currencies">
           {secondaryBalances.map(({ currency, balance: currencyBalance }) => (
-            <span className="account-card-secondary-balance" key={currency}>
+            <span key={currency}>
               <small>{currency}</small>
               <strong>{formatMoney(currencyBalance, currency, data.settings.numberFormat)}</strong>
             </span>
@@ -147,25 +183,28 @@ export function AccountCard({
         </div>
       )}
 
-      <div className="account-card-stats">
-        <span><small>الإيرادات</small><strong>+{formatMoney(income, account.currency, data.settings.numberFormat)}</strong></span>
-        <span><small>المصروفات</small><strong>−{formatMoney(expenses, account.currency, data.settings.numberFormat)}</strong></span>
+      <div className="acc-card-v2-summary">
+        <span className="is-in"><small>الداخل</small><strong>+{formatMoney(income, account.currency, data.settings.numberFormat)}</strong></span>
+        <span className="is-out"><small>الخارج</small><strong>−{formatMoney(expenses, account.currency, data.settings.numberFormat)}</strong></span>
       </div>
 
-      <div className="account-card-actions">
-        <button type="button" onClick={onStatement}>كشف الحساب</button>
-        <button type="button" onClick={onEdit} aria-label={`تعديل ${account.name}`}><Pencil size={15} /> تعديل</button>
-        {onColorPick && (
-          <button type="button" onClick={onColorPick} aria-label={`لون ${account.name}`} title="تغيير أو إضافة لون">
-            <Palette size={15} />
+      <div className="acc-card-v2-actions">
+        {!account.archived && onQuickTransaction && (
+          <button type="button" className="is-primary" onClick={onQuickTransaction}>
+            <Plus size={14} /> حركة
           </button>
         )}
-        {onHide && (
-          <button type="button" onClick={onHide} aria-label={`${account.hidden ? 'إظهار' : 'إخفاء'} ${account.name}`}>
-            {account.hidden ? <Eye size={15} /> : <EyeOff size={15} />}
-            <span>{account.hidden ? 'إظهار' : 'إخفاء'}</span>
+        {!account.archived && canTransfer && onTransfer && (
+          <button type="button" onClick={onTransfer}>
+            <ArrowLeftRight size={14} /> تحويل
           </button>
         )}
+        <button type="button" onClick={onStatement}>
+          <FileText size={14} /> كشف
+        </button>
+        <button type="button" onClick={onEdit} aria-label={`تعديل ${account.name}`}>
+          <Pencil size={14} /> تعديل
+        </button>
       </div>
     </article>
   )

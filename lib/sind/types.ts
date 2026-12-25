@@ -173,6 +173,7 @@ export interface Invoice {
   number: string
   documentType?: InvoiceDocumentType
   customer: string
+  customerPhone?: string
   accountId?: string
   currency?: string
   customerPersonId?: string
@@ -196,6 +197,8 @@ export interface Reminder {
   title: string
   note: string
   dateTime: string
+  phone?: string
+  repeat?: 'none' | 'daily' | 'weekly' | 'monthly'
   relatedDebtId?: string
   completed: boolean
   notifiedAt?: string
@@ -298,6 +301,8 @@ export interface VaultData {
   profile: {
     displayName: string
     username: string
+    phone?: string
+    avatar?: string
   }
   settings: SindSettings
   accounts: FinancialAccount[]
@@ -400,7 +405,7 @@ export function createEmptyVault(displayName: string, username: string): VaultDa
     customTables: [],
     documents: [],
     notes: [],
-    activityLog: [{ id: safeUuid(), action: 'إنشاء الخزنة المحلية', entityType: 'system', detail: 'تم تهيئة الخزنة المشفّرة بنجاح.', createdAt: now }],
+    activityLog: [],
   }
 }
 

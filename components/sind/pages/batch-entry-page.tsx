@@ -2,7 +2,7 @@
 
 import { useMemo, useState, type FormEvent } from 'react'
 import {
-  ArrowDownLeft, ArrowUpRight, CalendarRange, CheckCheck, CopyPlus,
+  ArrowDownLeft, ArrowRight, ArrowUpRight, CalendarRange, CheckCheck, CopyPlus,
   Download, FileDown, Layers, Pencil, Plus, RotateCcw, Save, Search,
   Trash2, Undo2,
 } from 'lucide-react'
@@ -80,6 +80,7 @@ function createEmptyDraftRow(
 
 export function BatchEntryPage({
   data,
+  onBack,
   onSaveBatch,
   onUpdateTransaction,
   onDeleteTransaction,
@@ -91,6 +92,7 @@ export function BatchEntryPage({
   onNotify,
 }: {
   data: VaultData
+  onBack?: () => void
   onSaveBatch: (entries: BatchEntryInput[]) => Promise<{ savedCount: number; createdDebts: number; createdTransactions: number }>
   onUpdateTransaction: (transaction: Transaction, editId?: string) => Promise<void>
   onDeleteTransaction: (transactionId: string) => Promise<void>
@@ -563,13 +565,19 @@ export function BatchEntryPage({
 
   return (
     <div className="page-content batch-page">
-      <PageHeading
-        eyebrow="دفتر القيد السريع والجرد"
-        title="التسجيل المتعدد والجرد"
-        description="سجّل عدة مصروفات وإيرادات وديون بتواريخ مختلفة دفعة واحدة دون خروج، مع جرد وتصفية فورية وتعديل وحذف مباشر وتصدير فواتير حسب التاريخ."
-        action={
-          <div className="heading-actions">
-            <Button variant="outline" onClick={() => setRangeInvoiceOpen(true)}>
+      <div className="fintech-subpage-bar">
+        {onBack && (
+          <button type="button" className="fintech-back-btn" onClick={onBack} aria-label="رجوع">
+            <ArrowRight size={20} />
+          </button>
+        )}
+        <PageHeading
+          eyebrow="دفتر القيد السريع والجرد"
+          title="التسجيل المتعدد والجرد"
+          description="سجّل عدة مصروفات وإيرادات وديون بتواريخ مختلفة دفعة واحدة دون خروج، مع جرد وتصفية فورية وتعديل وحذف مباشر وتصدير فواتير حسب التاريخ."
+          action={
+            <div className="heading-actions">
+              <Button variant="outline" onClick={() => setRangeInvoiceOpen(true)}>
               <FileDown size={16} /> تصدير فاتورة بين تاريخين
             </Button>
             <Button variant="outline" onClick={exportInventoryExcel} disabled={!inventoryItems.length}>
@@ -578,6 +586,7 @@ export function BatchEntryPage({
           </div>
         }
       />
+      </div>
 
       <div className="filter-pills batch-mode-switcher" role="tablist" aria-label="عرض الصفحة">
         {([

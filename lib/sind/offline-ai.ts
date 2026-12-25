@@ -42,7 +42,9 @@ export type OfflineAiResponseKind =
   | 'person_statement'
   | 'person_not_found'
   | 'balances'
+  | 'debts_summary'
   | 'overdue_debts'
+  | 'recent_transactions'
   | 'period_summary'
   | 'unpaid_invoices'
   | 'integrity_audit'
@@ -60,7 +62,15 @@ export interface OfflineAiResponse {
   alternativePeople?: Person[]
   accountsBreakdown?: { account: FinancialAccount; balances: { currency: string; balance: number }[] }[]
   currencyTotals?: { currency: string; balance: number }[]
+  debtsBreakdown?: {
+    currency: string
+    receivable: number
+    payable: number
+    net: number
+    openDebts: Debt[]
+  }
   overdueDebts?: Debt[]
+  recentTransactions?: Transaction[]
   periodStats?: {
     currency: string
     input: number
@@ -157,8 +167,8 @@ export function parseArabicDateRange(query: string, referenceNow = new Date()): 
   const normAr = normalizeArabicText(normalized)
   const todayIso = localIsoDate(referenceNow)
 
-  // Pattern 1: Explicit numeric range: من (تاريخ)? D1 (إلى|الى|حتى|-) (تاريخ)? D2
-  const explicitPattern = /(?:من\s*(?:تاريخ)?)\s*([0-9]{1,4}[-/][0-9]{1,2}[-/][0-9]{1,4}|[0-9]{1,2}\s+[أ-ي]+(?:\s+[0-9]{4})?|بداية\s+الشهر|أول\s+الشهر|بداية\s+السنة|بداية\s+الأسبوع|أمس|البارحة|اليوم)\s+(?:إلى|الى|حتى|لغاية|-)\s*(?:تاريخ)?\s*([0-9]{1,4}[-/][0-9]{1,2}[-/][0-9]{1,4}|[0-9]{1,2}\s+[أ-ي]+(?:\s+[0-9]{4})?|نهاية\s+الشهر|آخر\s+الشهر|أمس|البارحة|اليوم)/i
+  // Pattern 1: Explicit numeric range: من (تاريخ)? D1 (إلى|الى|حتى|لغاية|-) (تاريخ)? D2
+  const explicitPattern = /(?:من\s*(?:تاريخ)?)\s*([0-9]{1,4}[-/][0-9]{1,2}[-/][0-9]{1,4}|[0-9]{1,2}\s+[أ-ي]+(?:\s+[0-9]{4})?|بداي[ةه]\s+الشهر|أول\s+الشهر|اول\s+الشهر|بداي[ةه]\s+السن[ةه]|بداي[ةه]\s+الأسبوع|بداي[ةه]\s+الاسبوع|أمس|امس|البارح[ةه]|اليوم)\s+(?:إلى|الى|حتى|لغاي[ةه]|-)\s*(?:تاريخ)?\s*([0-9]{1,4}[-/][0-9]{1,2}[-/][0-9]{1,4}|[0-9]{1,2}\s+[أ-ي]+(?:\s+[0-9]{4})?|نهاي[ةه]\s+الشهر|آخر\s+الشهر|اخر\s+الشهر|أمس|امس|البارح[ةه]|اليوم)/i
   const explicitMatch = normalized.match(explicitPattern)
   if (explicitMatch) {
     const start = parseSingleDateToken(explicitMatch[1], referenceNow).iso
@@ -326,11 +336,21 @@ const STOP_PHRASES = [
   'لو سمحت', 'من فضلك', 'كامل', 'مفصل', 'تفصيلي', 'سريع',
 ]
 
+const SORTED_STOP_PHRASES = [...STOP_PHRASES].sort((a, b) => b.length - a.length)
+
+const GENERIC_NON_PERSON_TERMS = new Set([
+  'الصندوق', 'صندوق', 'المحفظه', 'محفظه', 'المحافظ', 'محافظ', 'البنك', 'بنك',
+  'الحسابات', 'حسابات', 'حساباتي', 'الكل', 'الجميع', 'المصروفات', 'مصروفات',
+  'مصاريف', 'المصاريف', 'الايرادات', 'ايرادات', 'الدخل', 'دخل', 'الديون', 'ديون',
+  'ديوني', 'الفواتير', 'فواتير', 'السندات', 'سندات', 'العمليات', 'عمليات',
+  'الحركات', 'حركات', 'الناس', 'ناس', 'اليوم', 'امس', 'الشهر', 'السنه', 'الاسبوع',
+])
+
 export function cleanPersonCandidateQuery(strippedQuery: string): string {
   let clean = normalizeArabicText(normalizeDigits(strippedQuery))
   // Strip connector words before dates/ranges
-  clean = clean.replace(/\b(?:من تاريخ|الى تاريخ|إلى تاريخ|بتاريخ|تاريخ|من|الى|إلى|حتى|عن|في|خلال)\b/g, ' ')
-  for (const phrase of STOP_PHRASES) {
+  clean = clean.replace(/\b(?:من تاريخ|الى تاريخ|إلى تاريخ|حتى تاريخ|لغاية تاريخ|بتاريخ|تاريخ|من|الى|إلى|حتى|لغاية|عن|في|خلال)\b/g, ' ')
+  for (const phrase of SORTED_STOP_PHRASES) {
     const normPhrase = normalizeArabicText(phrase)
     clean = clean.replace(new RegExp(`(^|\\s)${normPhrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=\\s|$)`, 'g'), ' ')
   }
@@ -564,6 +584,26 @@ export function runOfflineAssistantQuery(data: VaultData, rawQuery: string, refe
   const parsedRange = parseArabicDateRange(trimmed, referenceNow)
   const norm = normalizeArabicText(normalizeDigits(trimmed))
 
+  // 0. Warm conversational greetings & quick stats
+  if (/^(السلام\s+عليكم|سلام\s+عليكم|سلام|هلا|اهلا|أهلا|مرحبا|مرحبًا|هاي|كيفك|كيف\s+حالك|صباح\s+الخير|مساء\s+الخير|شكرا|شكراً|يعطيك\s+العافيه|جزاك\s+الله|مساعده|مساعدة|ماذا\s+تستطيع)/.test(norm) && norm.split(' ').length <= 5) {
+    const defaultCurr = data.settings.defaultCurrency
+    const totals = balancesByCurrency(data)
+    const mainBal = totals.find((t) => t.currency === defaultCurr)?.balance ?? 0
+    const dTotals = debtTotals(data, defaultCurr)
+    const isThanks = /(شكرا|يعطيك|جزاك)/.test(norm)
+    return {
+      id,
+      query: trimmed,
+      kind: 'help',
+      title: isThanks ? 'على الرحب والسعة!' : 'أهلاً بك! أنا روبوت سند المحلي',
+      summary: isThanks
+        ? 'أنا جاهز دائماً لأي استفسار عن حساباتك وديونك ومصاريفك دون إنترنت.'
+        : `رصيدك الحالي (${defaultCurr}): ${formatMoney(mainBal, defaultCurr, data.settings.numberFormat)} · لك عند الناس: ${formatMoney(dTotals.receivable, defaultCurr, data.settings.numberFormat)} · عليك للناس: ${formatMoney(dTotals.payable, defaultCurr, data.settings.numberFormat)}. اسألني عن أي شخص أو فترة أو عملية!`,
+      suggestions: buildDefaultSuggestions(data),
+      createdAt,
+    }
+  }
+
   // 1. Detect explicit Integrity Audit request
   if (/(فحص\s+(?:ال)?سلام|تدقيق|هل\s+يوجد\s+خط|اخطاء\s+الحساب|مراجعه\s+الخزنه)/.test(norm)) {
     const report = runIntegrityAudit(data)
@@ -581,11 +621,12 @@ export function runOfflineAssistantQuery(data: VaultData, rawQuery: string, refe
     }
   }
 
-  // 2. Try matching a Person FIRST if user mentions a person or asks for person statement/data
+  // 2. Try matching a Person FIRST (guarding against generic account/report keywords)
   const { matches, candidateName } = matchPeopleInQuery(data.people, trimmed, parsedRange.strippedQuery)
+  const candidateIsGeneric = Boolean(candidateName) && candidateName.split(' ').every((w) => GENERIC_NON_PERSON_TERMS.has(normalizeArabicText(w)))
   const looksLikePersonIntent = /(شخص|عميل|زبون|مورد|فلان|بيانات|كشف|حساب\s+|ارسل|أرسل|اعرض|جيب|هات|كم\s+باقي|كم\s+على|كم\s+عند|كم\s+ل)/.test(norm)
 
-  if (matches.length > 0 && (matches[0].score >= 70 || (looksLikePersonIntent && matches[0].score >= 45))) {
+  if (!candidateIsGeneric && matches.length > 0 && (matches[0].score >= 70 || (looksLikePersonIntent && matches[0].score >= 45))) {
     const top = matches[0].person
     const alternatives = matches.slice(1, 5).map((m) => m.person)
     const report = buildPersonReport(data, top, parsedRange.from, parsedRange.to, parsedRange.label)
@@ -611,8 +652,8 @@ export function runOfflineAssistantQuery(data: VaultData, rawQuery: string, refe
     }
   }
 
-  // 3. Overdue or active debts query
-  if (/(ديون\s+متاخر|الديون\s+المتاخر|ديون\s+مستحق|المتاخره)/.test(norm) && matches.length === 0) {
+  // 3. Overdue debts query
+  if (/(ديون\s+متاخر|الديون\s+المتاخر|ديون\s+مستحق|المتاخره)/.test(norm)) {
     const overdue = data.debts.filter((d) => !d.reversed && debtStatus(d, localIsoDate(referenceNow)) === 'overdue')
     const totals = debtTotals(data, data.settings.defaultCurrency)
     return {
@@ -628,8 +669,54 @@ export function runOfflineAssistantQuery(data: VaultData, rawQuery: string, refe
     }
   }
 
+  // 3b. General debts overview ("كم لي عند الناس", "من يطلبني", "الديون", "ديوني")
+  if (/(كم\s+لي|لي\s+عند\s+الناس|علي\s+للناس|من\s+يطلبني|من\s+اطلب|المدينين|الدائنين|ملخص\s+الديون|الديون|ديوني)/.test(norm) && (candidateIsGeneric || matches.length === 0)) {
+    const currency = data.settings.defaultCurrency
+    const totals = debtTotals(data, currency)
+    const openDebts = data.debts
+      .filter((d) => !d.reversed && remainingDebt(d) > 0 && (d.currency ?? accountCurrency(data, d.accountId)) === currency)
+      .sort((a, b) => remainingDebt(b) - remainingDebt(a))
+    return {
+      id,
+      query: trimmed,
+      kind: 'debts_summary',
+      title: 'ملخص الديون والمستحقات المفتوحة',
+      summary: openDebts.length
+        ? `لديك ${openDebts.length} دين مفتوح (${currency}). لك عند الناس: ${formatMoney(totals.receivable, currency, data.settings.numberFormat)} · عليك للناس: ${formatMoney(totals.payable, currency, data.settings.numberFormat)}.`
+        : 'لا توجد ديون مفتوحة حالياً. جميع الحسابات متوازنة!',
+      debtsBreakdown: {
+        currency,
+        receivable: totals.receivable,
+        payable: totals.payable,
+        net: roundMoney(totals.receivable - totals.payable),
+        openDebts,
+      },
+      createdAt,
+    }
+  }
+
+  // 3c. Recent transactions query ("آخر العمليات", "أحدث الحركات")
+  if (/(اخر|آخر|احدث|أحدث)\s+(?:ال)?(?:عمليات|حركات|معاملات|مصاريف|مصروف|ايراد|إيراد|شي)/.test(norm)) {
+    const recent = [...data.transactions]
+      .filter((tx) => tx.status !== 'reversed' && inDateRange(tx.date, parsedRange.from, parsedRange.to))
+      .sort((a, b) => `${b.date}T${b.time ?? '00:00'}${b.createdAt}`.localeCompare(`${a.date}T${a.time ?? '00:00'}${a.createdAt}`))
+      .slice(0, 10)
+    return {
+      id,
+      query: trimmed,
+      kind: 'recent_transactions',
+      title: 'أحدث العمليات والحركات المسجلة',
+      summary: recent.length
+        ? `عرض أحدث ${recent.length} عملية مالية${parsedRange.label ? ` (${parsedRange.label})` : ''}.`
+        : 'لا توجد عمليات مسجلة حتى الآن.',
+      dateRange: parsedRange,
+      recentTransactions: recent,
+      createdAt,
+    }
+  }
+
   // 4. Unpaid invoices query
-  if (/(فواتير\s+غير|غير\s+مسدد|غير\s+مدفوع|الفواتير|السندات)/.test(norm) && matches.length === 0) {
+  if (/(فواتير\s+غير|غير\s+مسدد|غير\s+مدفوع|الفواتير|السندات)/.test(norm) && (candidateIsGeneric || matches.length === 0)) {
     const unpaid = data.invoices.filter((inv) => inv.status !== 'paid')
     return {
       id,
@@ -645,7 +732,7 @@ export function runOfflineAssistantQuery(data: VaultData, rawQuery: string, refe
   }
 
   // 5. Account balances query
-  if (/(كم\s+رصيد|الارصده|الأرصدة|الصندوق|المحافظ|رصيدي|الحسابات\s+الماليه)/.test(norm) && matches.length === 0) {
+  if (/(كم\s+رصيد|الارصده|الأرصدة|الصندوق|المحافظ|رصيدي|الحسابات\s+الماليه|رصيد\s+الحسابات)/.test(norm) && (candidateIsGeneric || matches.length === 0)) {
     const currencyTotals = balancesByCurrency(data)
     const accountsBreakdown = data.accounts
       .filter((acc) => !acc.archived)
@@ -669,8 +756,10 @@ export function runOfflineAssistantQuery(data: VaultData, rawQuery: string, refe
     }
   }
 
-  // 6. Period summary / financial overview
-  if (/(ملخص|تقرير|مصروفات|ايرادات|حركه\s+النقد|مقارنه)/.test(norm) || (parsedRange.from && parsedRange.to && !candidateName)) {
+  // 6. Period summary / expenses / income overview
+  const asksExpensesOnly = /(مصروف|مصاريف|صرفت|انفقت|وين\s+راحت|اكبر\s+مصروف|اعلى\s+مصروف)/.test(norm)
+  const asksIncomeOnly = /(ايراد|إيراد|دخلت|المدخول|مصادر\s+الدخل)/.test(norm) && !asksExpensesOnly
+  if (/(ملخص|تقرير|مصروف|مصاريف|صرفت|ايراد|إيراد|دخلت|حركه\s+النقد|مقارنه|وين\s+راحت)/.test(norm) || (parsedRange.from && parsedRange.to && !candidateName)) {
     const fallbackRange = getDateRange('month', referenceNow)
     const from = parsedRange.from ?? fallbackRange.from
     const to = parsedRange.to ?? fallbackRange.to
@@ -679,8 +768,12 @@ export function runOfflineAssistantQuery(data: VaultData, rawQuery: string, refe
     const movement = periodMovement(data, from, to, { currency })
     const catMap = new Map<string, number>()
     for (const tx of movement.transactions) {
-      if (!transactionOutputs(tx) && !transactionInputs(tx)) continue
-      const cat = tx.category || 'غير مصنف'
+      if (asksIncomeOnly) {
+        if (!transactionInputs(tx)) continue
+      } else {
+        if (!transactionOutputs(tx)) continue
+      }
+      const cat = tx.category || (asksIncomeOnly ? 'إيراد غير مصنف' : 'مصروف غير مصنف')
       catMap.set(cat, roundMoney((catMap.get(cat) ?? 0) + tx.amount))
     }
     const topCategories = [...catMap.entries()]
@@ -692,7 +785,11 @@ export function runOfflineAssistantQuery(data: VaultData, rawQuery: string, refe
       id,
       query: trimmed,
       kind: 'period_summary',
-      title: `ملخص الحركة المالية (${label})`,
+      title: asksExpensesOnly
+        ? `تحليل المصروفات (${label})`
+        : asksIncomeOnly
+          ? `تحليل الإيرادات (${label})`
+          : `ملخص الحركة المالية (${label})`,
       summary: `من ${from} إلى ${to}: إجمالي الوارد ${formatMoney(movement.input, currency, data.settings.numberFormat)}، الصادر ${formatMoney(movement.output, currency, data.settings.numberFormat)}، والصافي ${formatMoney(movement.net, currency, data.settings.numberFormat)} (${movement.transactions.length} حركة).`,
       dateRange: { from, to, label },
       periodStats: {
@@ -708,7 +805,7 @@ export function runOfflineAssistantQuery(data: VaultData, rawQuery: string, refe
   }
 
   // 7. If user explicitly asked about a person name that doesn't exist
-  if (looksLikePersonIntent && candidateName.length >= 2 && matches.length === 0) {
+  if (looksLikePersonIntent && candidateName.length >= 2 && matches.length === 0 && !candidateIsGeneric) {
     return {
       id,
       query: trimmed,
@@ -750,14 +847,13 @@ export function runOfflineAssistantQuery(data: VaultData, rawQuery: string, refe
 export function buildDefaultSuggestions(data: VaultData): string[] {
   const firstPerson = data.people.find((p) => !p.archived)
   const personName = firstPerson?.name ?? 'أحمد محمد'
-  const today = localIsoDate(new Date())
-  const monthStart = getDateRange('month').from
   return [
-    `أرسل لي بيانات وحساب الشخص ${personName} من تاريخ ${monthStart} إلى تاريخ ${today}`,
-    `كشف حساب ${personName} هذا الشهر`,
     'كم أرصدة الحسابات والصندوق الآن؟',
+    'كم لي عند الناس وعلي للناس؟',
+    'آخر العمليات المسجلة',
+    `كشف حساب ${personName} هذا الشهر`,
     'أظهر الديون المتأخرة والمستحقة',
-    'ملخص الإيرادات والمصروفات هذا الشهر',
+    'ملخص المصروفات هذا الشهر',
     'فحص سلامة الحسابات والقيود',
   ]
 }

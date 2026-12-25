@@ -10,6 +10,7 @@
     "test": "node --test scripts/test-sind.mjs",
     "check:offline": "node scripts/check-offline.mjs",
     "android:sync": "cap sync android",
+    "android:export": "NODE_ENV=production CAPACITOR_BUILD=1 next build && cap sync android",
     "android:open": "cap open android",
     "android:build:debug": "cd android && ./gradlew assembleDebug",
     "android:build:release": "cd android && ./gradlew assembleRelease",

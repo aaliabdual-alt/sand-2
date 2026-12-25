@@ -1,13 +1,14 @@
 'use client'
 
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { ArrowLeft, Check, Eye, EyeOff, Fingerprint, KeyRound, LockKeyhole, Moon, ShieldCheck, Sun, UserRound, WifiOff } from 'lucide-react'
+import { ArrowLeft, Check, Eye, EyeOff, KeyRound, LockKeyhole, Moon, ShieldCheck, Sun, UserRound, WifiOff } from 'lucide-react'
 import { readBackupFile, restoreBackupAsAccount } from '@/lib/sind/accounts'
 import { hasAnyLocalAccount } from '@/lib/sind/database'
 import type { AccountSession, BackupPayload } from '@/lib/sind/types'
-import { BrandMark, Button, Field } from './ui'
+import { Button, Field } from './ui'
 
 const AUTH_THEME_KEY = 'sind-ui-theme-pref'
+const SIND_LOGO_WHITE = '/assets/aistudio/________________cc9ee62a.png'
 
 export function AuthScreen({ onAuthenticated }: { onAuthenticated: (session: AccountSession) => void | Promise<void> }) {
   const [mode, setMode] = useState<'login' | 'register' | 'restore'>('login')
@@ -124,33 +125,57 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: (session: Acc
     <main className={`auth-page ${themePref === 'dark' ? 'theme-dark' : ''}`} dir="rtl">
       <section className="auth-brand-panel">
         <div className="auth-brand-content">
-          <div className="brand-lockup brand-lockup-large">
-            <BrandMark />
-            <span className="brand-name">سند</span>
+          <div className="auth-logo-hero">
+            <img src={SIND_LOGO_WHITE} alt="سند" className="auth-logo-white" />
           </div>
-          <p className="auth-brand-kicker">نظام مالي ومحاسبي محلي بالكامل</p>
-          <h1>كل حساباتك،<br />في خزنةٍ آمنة.</h1>
+          <p className="auth-brand-kicker">حساباتك، ديونك، وفواتيرك في مكان واحد</p>
+          <h1>إدارة مالية أوضح،<br />بأمانٍ كامل دون إنترنت.</h1>
           <p className="auth-brand-copy">
-            أدِر حساباتك النقدية والديون والفواتير والأشخاص بدقة تامة دون الحاجة إلى إنترنت. تبقى بياناتك مشفّرة ومحفوظة على جهازك فقط.
+            سجّل حركاتك وديونك وأصدر فواتير PDF ملونة وتذكيرات استحقاق مع حفظ محلي مشفّر بالكامل على جهازك.
           </p>
-          <ul className="auth-trust-list">
-            <li><LockKeyhole size={16} /> تشفير محلي AES-GCM للخزنة وكلمة المرور</li>
-            <li><WifiOff size={16} /> يعمل 100% دون اتصال بالإنترنت أو خادم</li>
-            <li><Fingerprint size={16} /> حسابات مستقلة متعدّدة على الجهاز نفسه</li>
-            <li><ShieldCheck size={16} /> نسخ احتياطي مشفّر مع فحص سلامة SHA-256</li>
-          </ul>
-          <div className="auth-orbit auth-orbit-one" />
-          <div className="auth-orbit auth-orbit-two" />
-          <div className="auth-brand-foot">سند — حساباتك أوضح، وقراراتك أهدأ.</div>
+          <div className="auth-feature-row">
+            <div className="auth-feature-item">
+              <WifiOff size={16} />
+              <span>يعمل 100% دون إنترنت</span>
+            </div>
+            <div className="auth-feature-item">
+              <LockKeyhole size={16} />
+              <span>تشفير محلي على الجهاز</span>
+            </div>
+            <div className="auth-feature-item">
+              <ShieldCheck size={16} />
+              <span>نسخ احتياطي واستعادة فورية</span>
+            </div>
+          </div>
         </div>
+        <div className="auth-orbit auth-orbit-one" />
+        <div className="auth-orbit auth-orbit-two" />
+        <div className="auth-brand-foot">سند — تطوير محمد نايف فرحان</div>
       </section>
 
       <section className="auth-form-panel">
-        <div className="auth-top-utility">
-          <div className="auth-mobile-brand brand-lockup">
-            <BrandMark />
-            <span className="brand-name">سند</span>
+        <div className="auth-mobile-hero">
+          <div className="auth-mobile-hero-top">
+            <div className="auth-mobile-brand-pill">
+              <img src={SIND_LOGO_WHITE} alt="سند" className="auth-mobile-logo" />
+            </div>
+            <button
+              type="button"
+              className="auth-mobile-theme-btn"
+              onClick={toggleAuthTheme}
+              aria-label={themePref === 'dark' ? 'تفعيل الوضع الفاتح' : 'تفعيل الوضع الداكن'}
+              title={themePref === 'dark' ? 'تفعيل الوضع الفاتح' : 'تفعيل الوضع الداكن'}
+            >
+              {themePref === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+            </button>
           </div>
+          <div className="auth-mobile-hero-copy">
+            <strong>{mode === 'register' ? 'أنشئ خزنتك المالية' : mode === 'restore' ? 'استعادة نسخة محلية' : 'أهلاً بك في سند'}</strong>
+            <span>تطبيق مالي محلي يعمل بالكامل دون إنترنت</span>
+          </div>
+        </div>
+
+        <div className="auth-top-utility">
           <button
             type="button"
             className="icon-button auth-theme-toggle"
@@ -163,35 +188,36 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: (session: Acc
         </div>
 
         <div className="auth-form-wrap">
-          <div className="auth-heading">
-            <span className="eyebrow">مساحتك المالية الآمنة</span>
-            <h2>{mode === 'register' ? 'أنشئ حسابك المحلي' : mode === 'restore' ? 'استعد حسابك' : 'أهلاً بعودتك'}</h2>
-            <p>
-              {mode === 'register'
-                ? 'أنشئ خزنة حسابات مستقلة ومشفّرة على هذا الجهاز.'
-                : mode === 'restore'
-                ? 'استعد نسخة مشفّرة بصيغة .sind على هذا الجهاز أو جهاز جديد.'
-                : 'سجّل الدخول إلى خزنتك على هذا الجهاز دون اتصال.'}
-            </p>
-            {hasAccounts === false && mode === 'register' && (
-              <div className="auth-first-run-hint">
-                <ShieldCheck size={16} />
-                <span>لا توجد حسابات مسجّلة على هذا الجهاز بعد — أنشئ حسابك الأول للبدء فوراً دون إنترنت.</span>
-              </div>
-            )}
-          </div>
+          <div className="auth-card-sheet">
+            <div className="auth-heading">
+              <span className="eyebrow">مساحتك المالية المحلية</span>
+              <h2>{mode === 'register' ? 'حساب جديد' : mode === 'restore' ? 'استعادة نسخة' : 'تسجيل الدخول'}</h2>
+              <p>
+                {mode === 'register'
+                  ? 'أنشئ حساباً محلياً مشفّراً لحفظ بياناتك على هذا الجهاز.'
+                  : mode === 'restore'
+                  ? 'استرجع بياناتك من ملف نسخة بصيغة .sind بأمان.'
+                  : 'أدخل اسم المستخدم وكلمة المرور لفتح خزنتك.'}
+              </p>
+              {hasAccounts === false && mode === 'register' && (
+                <div className="auth-first-run-hint">
+                  <ShieldCheck size={16} />
+                  <span>أنشئ حسابك الأول للبدء فوراً دون الحاجة إلى إنترنت.</span>
+                </div>
+              )}
+            </div>
 
-          <div className="auth-mode-tabs" role="tablist" aria-label="طريقة الدخول">
-            <button type="button" role="tab" aria-selected={mode === 'login'} className={mode === 'login' ? 'auth-tab-active' : ''} onClick={() => changeMode('login')}>
-              تسجيل الدخول
-            </button>
-            <button type="button" role="tab" aria-selected={mode === 'register'} className={mode === 'register' ? 'auth-tab-active' : ''} onClick={() => changeMode('register')}>
-              حساب جديد
-            </button>
-            <button type="button" role="tab" aria-selected={mode === 'restore'} className={mode === 'restore' ? 'auth-tab-active' : ''} onClick={() => changeMode('restore')}>
-              استعادة نسخة
-            </button>
-          </div>
+            <div className="auth-mode-tabs" role="tablist" aria-label="طريقة الدخول">
+              <button type="button" role="tab" aria-selected={mode === 'login'} className={mode === 'login' ? 'auth-tab-active' : ''} onClick={() => changeMode('login')}>
+                دخول
+              </button>
+              <button type="button" role="tab" aria-selected={mode === 'register'} className={mode === 'register' ? 'auth-tab-active' : ''} onClick={() => changeMode('register')}>
+                حساب جديد
+              </button>
+              <button type="button" role="tab" aria-selected={mode === 'restore'} className={mode === 'restore' ? 'auth-tab-active' : ''} onClick={() => changeMode('restore')}>
+                استعادة
+              </button>
+            </div>
 
           {mode === 'restore' && isRestorePreview && (
             <div className="backup-preview-card" role="status">
@@ -313,9 +339,10 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: (session: Acc
             </Button>
           </form>
 
-          <p className="auth-private-note">
-            <LockKeyhole size={14} /> سيبقى هذا الجهاز مسجّلاً بعد إغلاق الصفحة. استخدم «قفل الحساب» لطلب كلمة المرور مجدداً؛ وتبقى بياناتك محلية بالكامل على هذا الجهاز.
-          </p>
+            <p className="auth-private-note">
+              <LockKeyhole size={14} /> بياناتك تبقى محلية ومشفّرة بالكامل على هذا الجهاز ولا تُرفع لأي خادم.
+            </p>
+          </div>
         </div>
       </section>
     </main>

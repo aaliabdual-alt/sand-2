@@ -1,22 +1,24 @@
 'use client'
 
-import { useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
-  ArrowDownLeft, ArrowLeft, ArrowUpRight, Bot, CalendarRange, Check,
-  CheckCircle2, CircleDollarSign, Copy, Download, FileText, Landmark,
-  Printer, Search, SendHorizontal, ShieldAlert, ShieldCheck, Sparkles,
+  ArrowDownLeft, ArrowLeft, ArrowRight, ArrowUpRight, Bot, CalendarRange, Check,
+  CheckCircle2, CircleDollarSign, Copy, Download, FileDown, FileText, Landmark,
+  MessageCircle, Printer, Search, SendHorizontal, ShieldAlert, ShieldCheck,
   Trash2, UserRound, UsersRound, WalletCards, WifiOff,
 } from 'lucide-react'
 import {
   accountCurrency, debtStatus, formatDate, formatMoney, invoiceTotals,
   localIsoDate, remainingDebt, transactionCurrency, transactionDelta,
 } from '@/lib/sind/calculations'
+import { collectOperationsInDateRange } from '@/lib/sind/batch'
+import { renderOperationsPdf, triggerBlobDownload } from '@/lib/sind/invoice-pdf'
 import { exportExcel, localToday, printDocument } from '@/lib/sind/browser'
 import {
   buildDefaultSuggestions, buildPersonReport, runOfflineAssistantQuery,
   type OfflineAiResponse,
 } from '@/lib/sind/offline-ai'
-import type { VaultData } from '@/lib/sind/types'
+import type { DocumentFile, VaultData } from '@/lib/sind/types'
 import type { ViewId } from '../view-types'
 import { Button, PageHeading, Panel, StatusBadge } from '../ui'
 
@@ -24,19 +26,34 @@ export function AssistantPage({
   data,
   onNavigate,
   onNotify,
+  onBack,
+  onSaveDocument,
 }: {
   data: VaultData
   onNavigate: (view: ViewId) => void
   onNotify: (message: string) => void
+  onBack?: () => void
+  onSaveDocument?: (file: DocumentFile) => Promise<void>
 }) {
   const [query, setQuery] = useState('')
   const [quickPersonId, setQuickPersonId] = useState('')
   const [quickFrom, setQuickFrom] = useState('')
   const [quickTo, setQuickTo] = useState(localToday())
   const [copiedId, setCopiedId] = useState('')
+  const [pdfBusyId, setPdfBusyId] = useState('')
   const [history, setHistory] = useState<OfflineAiResponse[]>(() => [
     runOfflineAssistantQuery(data, ''),
   ])
+  const feedEndRef = useRef<HTMLDivElement>(null)
+  const mountedRef = useRef(false)
+
+  useEffect(() => {
+    if (!mountedRef.current) {
+      mountedRef.current = true
+      return
+    }
+    feedEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+  }, [history.length])
 
   const activePeople = useMemo(
     () => [...data.people].filter((p) => !p.archived).sort((a, b) => a.name.localeCompare(b.name, 'ar')),
@@ -94,6 +111,51 @@ export function AssistantPage({
     }
   }
 
+  async function exportPersonStatementPdf(response: OfflineAiResponse) {
+    const report = response.personReport
+    if (!report) return
+    setPdfBusyId(response.id)
+    try {
+      const currency = report.summaries[0]?.currency ?? report.person.currency ?? data.settings.defaultCurrency
+      const ops = collectOperationsInDateRange(data, {
+        dateFrom: report.dateFrom,
+        dateTo: report.dateTo,
+        personId: report.person.id,
+        currency,
+        category: 'all',
+        includeTransfers: true,
+      })
+      if (!ops.length) {
+        onNotify('لا توجد عمليات مالية مسجلة لهذا الشخص في هذه الفترة لتصديرها.')
+        return
+      }
+      const { blob, filename, documentFile } = await renderOperationsPdf(data, {
+        operations: ops,
+        title: `كشف حساب · ${report.person.name}`,
+        partyName: report.person.name,
+        dateFrom: report.dateFrom,
+        dateTo: report.dateTo,
+        currency,
+        accent: data.settings.invoiceAccent ?? 'rose',
+      })
+      triggerBlobDownload(blob, filename)
+      if (onSaveDocument) {
+        await onSaveDocument(documentFile).catch(() => undefined)
+      }
+      onNotify(`تم تصدير كشف حساب ${report.person.name} (${ops.length} عملية) بصيغة PDF.`)
+    } catch (caught) {
+      onNotify(caught instanceof Error ? caught.message : 'تعذر تصدير ملف PDF.')
+    } finally {
+      setPdfBusyId('')
+    }
+  }
+
+  function buildWhatsappHref(phone: string, text: string) {
+    const digits = phone.replace(/[^\d]/g, '')
+    const encoded = encodeURIComponent(text)
+    return digits ? `https://wa.me/${digits}?text=${encoded}` : `https://wa.me/?text=${encoded}`
+  }
+
   function exportPersonStatementExcel(response: OfflineAiResponse) {
     const report = response.personReport
     if (!report) return
@@ -144,23 +206,32 @@ export function AssistantPage({
 
   return (
     <div className="page-content assistant-page">
-      <PageHeading
-        eyebrow="ذكاء اصطناعي محلي"
-        title="مساعد سند الذكي"
-        description="اطلب بيانات وحساب أي شخص بين تاريخين، أو اسأل عن الأرصدة والديون والتقارير — يعمل محلياً 100% دون إنترنت."
-        action={
-          <div className="heading-actions">
-            <span className="assistant-offline-pill">
-              <WifiOff size={14} /> يعمل أوفلاين 100%
-            </span>
-            {history.length > 1 && (
-              <Button variant="outline" size="sm" onClick={() => setHistory([runOfflineAssistantQuery(data, '')])}>
-                <Trash2 size={14} /> مسح المحادثة
-              </Button>
-            )}
-          </div>
-        }
-      />
+      <div className="fintech-subpage-bar">
+        <div className="fintech-header-title-row">
+          {onBack && (
+            <button type="button" className="fintech-back-btn" onClick={onBack} aria-label="العودة">
+              <ArrowRight size={20} />
+            </button>
+          )}
+          <PageHeading
+            eyebrow="مساعد محلي"
+            title="روبوت سند الذكي"
+            description="اسأل عن أي شخص أو رصيد أو دين أو مصروف — يعمل محلياً 100% دون إنترنت."
+            action={
+              <div className="heading-actions">
+                <span className="assistant-offline-pill">
+                  <WifiOff size={14} /> أوفلاين 100%
+                </span>
+                {history.length > 1 && (
+                  <Button variant="outline" size="sm" onClick={() => setHistory([runOfflineAssistantQuery(data, '')])}>
+                    <Trash2 size={14} /> مسح
+                  </Button>
+                )}
+              </div>
+            }
+          />
+        </div>
+      </div>
 
       <Panel
         className="assistant-quick-builder"
@@ -211,7 +282,7 @@ export function AssistantPage({
             <article className="assistant-bot-card">
               <header className="assistant-bot-header">
                 <span className="assistant-bot-avatar" aria-hidden="true">
-                  <Sparkles size={17} />
+                  <Bot size={18} />
                 </span>
                 <div>
                   <strong>{item.title}</strong>
@@ -242,19 +313,35 @@ export function AssistantPage({
                     <div className="assistant-actions-row">
                       <Button
                         size="sm"
+                        onClick={() => void exportPersonStatementPdf(item)}
+                        disabled={pdfBusyId === item.id}
+                      >
+                        <FileDown size={14} /> {pdfBusyId === item.id ? 'جارٍ...' : 'PDF مجدولة'}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
                         onClick={() => void copyShareText(item.id, item.personReport!.shareText)}
                       >
                         {copiedId === item.id ? <Check size={14} /> : <Copy size={14} />}
-                        {copiedId === item.id ? 'تم النسخ' : 'نسخ للإرسال'}
+                        {copiedId === item.id ? 'تم النسخ' : 'نسخ'}
                       </Button>
+                      <a
+                        className="button button-outline button-sm"
+                        href={buildWhatsappHref(item.personReport.person.phone || '', item.personReport.shareText)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <MessageCircle size={14} /> واتساب
+                      </a>
                       <Button variant="outline" size="sm" onClick={() => exportPersonStatementExcel(item)}>
-                        <Download size={14} /> تصدير Excel
+                        <Download size={14} /> Excel
                       </Button>
                       <Button variant="outline" size="sm" onClick={printDocument}>
                         <Printer size={14} /> طباعة
                       </Button>
                       <Button variant="ghost" size="sm" onClick={() => onNavigate('people')}>
-                        فتح الأشخاص <ArrowLeft size={14} />
+                        الأشخاص <ArrowLeft size={14} />
                       </Button>
                     </div>
                   </div>
@@ -428,6 +515,94 @@ export function AssistantPage({
                 </div>
               )}
 
+              {/* Debts Summary */}
+              {item.kind === 'debts_summary' && item.debtsBreakdown && (
+                <div className="assistant-report-box">
+                  <div className="assistant-currency-summary">
+                    <div className="assistant-mini-stat">
+                      <span>لك عند الناس</span>
+                      <strong className="text-green">{formatMoney(item.debtsBreakdown.receivable, item.debtsBreakdown.currency, data.settings.numberFormat)}</strong>
+                    </div>
+                    <div className="assistant-mini-stat">
+                      <span>عليك للناس</span>
+                      <strong className="text-danger">{formatMoney(item.debtsBreakdown.payable, item.debtsBreakdown.currency, data.settings.numberFormat)}</strong>
+                    </div>
+                    <div className="assistant-mini-stat">
+                      <span>الصافي</span>
+                      <strong>{formatMoney(item.debtsBreakdown.net, item.debtsBreakdown.currency, data.settings.numberFormat)}</strong>
+                    </div>
+                    <div className="assistant-mini-stat">
+                      <span>ديون مفتوحة</span>
+                      <strong>{item.debtsBreakdown.openDebts.length}</strong>
+                    </div>
+                  </div>
+                  {item.debtsBreakdown.openDebts.length > 0 && (
+                    <div className="assistant-debt-chips">
+                      {item.debtsBreakdown.openDebts.slice(0, 10).map((d) => {
+                        const curr = d.currency ?? accountCurrency(data, d.accountId)
+                        return (
+                          <button
+                            type="button"
+                            className="assistant-debt-item"
+                            key={d.id}
+                            style={{ textAlign: 'right', cursor: 'pointer', width: '100%' }}
+                            onClick={() => selectAlternativePerson(d.personName, item)}
+                          >
+                            <div>
+                              <strong>{d.personName}</strong>
+                              <small>{d.direction === 'receivable' ? 'مستحق لك عليه' : 'مستحق له عليك'} · اضغط لكشفه</small>
+                            </div>
+                            <StatusBadge tone={d.direction === 'receivable' ? 'success' : 'danger'}>
+                              {formatMoney(remainingDebt(d), curr, data.settings.numberFormat)}
+                            </StatusBadge>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
+                  <div className="assistant-actions-row">
+                    <Button variant="outline" size="sm" onClick={() => onNavigate('debts')}>
+                      فتح الديون والسداد <ArrowLeft size={14} />
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {/* Recent Transactions */}
+              {item.kind === 'recent_transactions' && item.recentTransactions && (
+                <div className="assistant-sublist">
+                  {item.recentTransactions.length > 0 ? (
+                    <div className="transaction-list">
+                      {item.recentTransactions.map((tx) => {
+                        const curr = transactionCurrency(data, tx)
+                        const delta = transactionDelta(tx.kind, tx.amount, tx.direction)
+                        const incoming = delta > 0
+                        return (
+                          <div className="transaction-row" key={tx.id}>
+                            <span className={`transaction-direction ${incoming ? 'direction-in' : 'direction-out'}`}>
+                              {incoming ? <ArrowDownLeft size={16} /> : <ArrowUpRight size={16} />}
+                            </span>
+                            <span className="transaction-copy">
+                              <strong>{tx.description || tx.category}</strong>
+                              <small>{tx.personName ? `${tx.personName} · ` : ''}{formatDate(tx.date, undefined, data.settings.dateFormat)}</small>
+                            </span>
+                            <span className={`transaction-amount ${incoming ? 'amount-in' : delta < 0 ? 'amount-out' : ''}`}>
+                              {incoming ? '+' : delta < 0 ? '−' : ''}
+                              {formatMoney(tx.amount, curr, data.settings.numberFormat)}
+                            </span>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  ) : null}
+                  <div className="assistant-actions-row" style={{ marginTop: 10 }}>
+                    <Button variant="outline" size="sm" onClick={() => onNavigate('transactions')}>
+                      عرض كل العمليات <ArrowLeft size={14} />
+                    </Button>
+                  </div>
+                </div>
+              )}
+
               {/* Overdue Debts */}
               {item.kind === 'overdue_debts' && item.overdueDebts && (
                 <div className="assistant-sublist">
@@ -592,6 +767,7 @@ export function AssistantPage({
             </article>
           </div>
         ))}
+        <div ref={feedEndRef} aria-hidden="true" />
       </div>
 
       <form className="assistant-composer" onSubmit={handleSubmit}>

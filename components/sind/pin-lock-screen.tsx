@@ -1,11 +1,13 @@
 'use client'
 
 import { useState, type FormEvent } from 'react'
-import { Eye, EyeOff, KeyRound, LockKeyhole, LogOut, ShieldCheck } from 'lucide-react'
+import { Eye, EyeOff, KeyRound, LogOut, ShieldCheck } from 'lucide-react'
 import { customAccentStyle } from '@/lib/sind/colors'
 import { verifyPin } from '@/lib/sind/crypto'
 import type { AccountSession } from '@/lib/sind/types'
 import { Button, Field } from './ui'
+
+const SIND_LOGO_WHITE = '/assets/aistudio/________________cc9ee62a.png'
 
 export function PinLockScreen({
   session,
@@ -56,9 +58,9 @@ export function PinLockScreen({
     >
       <div className="pin-lock-card">
         <div className="pin-lock-badge">
-          <LockKeyhole size={24} />
+          <img src={SIND_LOGO_WHITE} alt="سند" className="pin-lock-logo" />
         </div>
-        <span className="eyebrow">سند · خزنة محلية مشفّرة</span>
+        <span className="eyebrow">خزنة محلية مشفّرة</span>
         <h1>الجلسة مقفلة</h1>
         <p>أدخل رمز القفل السريع لفتح حساب <strong>{session.displayName}</strong> دون فقدان أي بيانات.</p>
 

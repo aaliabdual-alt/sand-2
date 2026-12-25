@@ -57,7 +57,8 @@ describe('SIND Financial Core — Smart People, Accounting, Crypto & Integrity',
     assert.equal(vault.version, 4)
     assert.equal(vault.accounts.length, 1)
     assert.equal(vault.accounts[0].currency, 'YER')
-    assert.ok(Array.isArray(vault.activityLog) && vault.activityLog.length === 1)
+    assert.ok(Array.isArray(vault.activityLog) && vault.activityLog.length === 0)
+    assert.equal(vault.accounts[0].openingBalance, 0)
     assert.equal(sind.calc.currentBalance(vault, 'YER'), 0)
   })
 

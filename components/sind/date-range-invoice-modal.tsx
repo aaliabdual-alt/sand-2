@@ -9,14 +9,14 @@ import type {
   DocumentFile, Invoice, InvoiceAccent, InvoiceDocumentType, VaultData,
 } from '@/lib/sind/types'
 import {
-  accountCurrencies, formatDate, formatMoney, getDateRange,
+  accountCurrencies, accountOpeningBalance, formatDate, formatMoney, getDateRange,
   roundMoney,
 } from '@/lib/sind/calculations'
 import {
   buildDateRangeInvoice, collectOperationsInDateRange,
   type DateRangeOperationCategory,
 } from '@/lib/sind/batch'
-import { renderInvoicePdf, triggerBlobDownload } from '@/lib/sind/invoice-pdf'
+import { renderOperationsPdf, triggerBlobDownload } from '@/lib/sind/invoice-pdf'
 import { exportExcel, localToday } from '@/lib/sind/browser'
 import { PersonPicker } from './person-picker'
 import { AmountWordsHint, Button, EmptyState, Field, Modal, StatusBadge } from './ui'
@@ -66,7 +66,6 @@ export function DateRangeInvoiceModal({
   onSaveDocument?: (file: DocumentFile) => Promise<void>
   onNotify?: (message: string) => void
 }) {
-  const todayRange = getDateRange('month', new Date())
   const activeAccounts = useMemo(
     () => data.accounts.filter((account) => !account.archived).sort((a, b) => a.order - b.order),
     [data.accounts],
@@ -83,17 +82,21 @@ export function DateRangeInvoiceModal({
     [data.settings.defaultCurrency, activeAccounts, data.transactions],
   )
 
-  const [dateFrom, setDateFrom] = useState(initialDateFrom ?? todayRange.from)
-  const [dateTo, setDateTo] = useState(initialDateTo ?? localToday())
+  const defaultHasRange = Boolean(initialDateFrom || initialDateTo)
+  const [dateFrom, setDateFrom] = useState(initialDateFrom ?? '')
+  const [dateTo, setDateTo] = useState(initialDateTo ?? '')
+  const [activePreset, setActivePreset] = useState<'today' | 'week' | 'month' | 'lastMonth' | 'all' | 'custom'>(
+    defaultHasRange ? 'custom' : 'all',
+  )
   const [accountFilter, setAccountFilter] = useState(initialAccountId ?? '')
   const [currency, setCurrency] = useState(initialCurrency ?? data.settings.defaultCurrency)
   const [categoryFilter, setCategoryFilter] = useState<DateRangeOperationCategory>(initialCategory)
   const [personName, setPersonName] = useState(initialPersonName ?? '')
   const [personId, setPersonId] = useState(initialPersonId ?? '')
-  const [includeTransfers, setIncludeTransfers] = useState(false)
+  const [includeTransfers, setIncludeTransfers] = useState(!defaultHasRange)
   const [documentType, setDocumentType] = useState<InvoiceDocumentType>('sales')
   const [customerLabel, setCustomerLabel] = useState('')
-  const [accent, setAccent] = useState<InvoiceAccent>(data.settings.invoiceAccent ?? 'green')
+  const [accent, setAccent] = useState<InvoiceAccent>(data.settings.invoiceAccent ?? 'rose')
   const [notes, setNotes] = useState('')
   const [signature, setSignature] = useState('')
   const [excludedIds, setExcludedIds] = useState<Set<string>>(new Set())
@@ -102,16 +105,17 @@ export function DateRangeInvoiceModal({
 
   useEffect(() => {
     if (!open) return
-    const monthR = getDateRange('month', new Date())
-    setDateFrom(initialDateFrom ?? monthR.from)
-    setDateTo(initialDateTo ?? localToday())
+    const hasInitialRange = Boolean(initialDateFrom || initialDateTo)
+    setDateFrom(initialDateFrom ?? '')
+    setDateTo(initialDateTo ?? '')
+    setActivePreset(hasInitialRange ? 'custom' : 'all')
     setAccountFilter(initialAccountId ?? '')
     setCurrency(initialCurrency ?? data.settings.defaultCurrency)
     setCategoryFilter(initialCategory)
     setPersonName(initialPersonName ?? '')
     setPersonId(initialPersonId ?? '')
-    setIncludeTransfers(false)
-    setAccent(data.settings.invoiceAccent ?? 'green')
+    setIncludeTransfers(!hasInitialRange)
+    setAccent(data.settings.invoiceAccent ?? 'rose')
     setExcludedIds(new Set())
     setError('')
   }, [
@@ -159,9 +163,12 @@ export function DateRangeInvoiceModal({
 
   function applyPreset(preset: 'today' | 'week' | 'month' | 'lastMonth' | 'all') {
     const now = new Date()
+    setActivePreset(preset)
     if (preset === 'all') {
       setDateFrom('')
       setDateTo('')
+      setCategoryFilter('all')
+      setIncludeTransfers(true)
       return
     }
     if (preset === 'today') {
@@ -238,14 +245,48 @@ export function DateRangeInvoiceModal({
     })
   }
 
+  function buildOperationsPdfOptions() {
+    if (!selectedOperations.length) {
+      throw new Error('اختر عملية واحدة على الأقل قبل التصدير.')
+    }
+    if (dateFrom && dateTo && dateFrom > dateTo) {
+      throw new Error('تاريخ البداية يجب أن يسبق تاريخ النهاية أو يساويه.')
+    }
+    const matchedAccount = accountFilter ? activeAccounts.find((a) => a.id === accountFilter) : undefined
+    const isFullUnfiltered = !dateFrom && !dateTo && categoryFilter === 'all' && !personName.trim()
+    const openingBal = matchedAccount && isFullUnfiltered ? accountOpeningBalance(matchedAccount, currency) : undefined
+    const title = customerLabel.trim()
+      ? customerLabel.trim()
+      : isFullUnfiltered
+        ? matchedAccount
+          ? `كشف حساب كامل · ${matchedAccount.name}`
+          : 'كشف حساب كامل'
+        : `${documentTypeLabels[documentType]} · مجدولة`
+
+    return {
+      operations: selectedOperations,
+      title,
+      accountName: matchedAccount?.name ?? 'جميع الحسابات',
+      partyName: customerLabel.trim() || personName.trim() || data.profile.displayName.trim() || undefined,
+      dateFrom: dateFrom || undefined,
+      dateTo: dateTo || undefined,
+      currency,
+      accent,
+      notes,
+      signature,
+      documentType,
+      openingBalance: openingBal,
+    }
+  }
+
   async function handleDownloadPdf() {
     setError('')
     setBusy(true)
     try {
-      const draft = buildDraftInvoice()
-      const { blob, filename } = await renderInvoicePdf(data, draft, accent)
+      const pdfOptions = buildOperationsPdfOptions()
+      const { blob, filename } = await renderOperationsPdf(data, pdfOptions)
       triggerBlobDownload(blob, filename)
-      onNotify?.(`تم تنزيل فاتورة الفترة الملونة (${selectedOperations.length} عملية) بصيغة PDF.`)
+      onNotify?.(`تم تنزيل ملف PDF مجدول (${selectedOperations.length} عملية) باسم تطبيق سند.`)
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'تعذر تصدير فاتورة PDF.')
     } finally {
@@ -258,10 +299,10 @@ export function DateRangeInvoiceModal({
     setError('')
     setBusy(true)
     try {
-      const draft = buildDraftInvoice()
-      const { documentFile } = await renderInvoicePdf(data, draft, accent)
+      const pdfOptions = buildOperationsPdfOptions()
+      const { documentFile } = await renderOperationsPdf(data, pdfOptions)
       await onSaveDocument(documentFile)
-      onNotify?.(`تم حفظ فاتورة الفترة (${documentFile.name}) في المستندات بنجاح.`)
+      onNotify?.(`تم حفظ ملف PDF (${documentFile.name}) في المستندات بنجاح.`)
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'تعذر حفظ PDF في المستندات.')
     } finally {
@@ -315,12 +356,12 @@ export function DateRangeInvoiceModal({
     <Modal open={open} onClose={onClose} title="تصدير فاتورة حسب التاريخ (من - إلى)" wide>
       <div className="form-stack date-invoice-builder">
         <div className="date-range-presets">
-          <span className="preset-label"><CalendarRange size={14} /> فترات سريعة:</span>
-          <button type="button" className="filter-pill" onClick={() => applyPreset('today')}>اليوم</button>
-          <button type="button" className="filter-pill" onClick={() => applyPreset('week')}>آخر 7 أيام</button>
-          <button type="button" className="filter-pill" onClick={() => applyPreset('month')}>هذا الشهر</button>
-          <button type="button" className="filter-pill" onClick={() => applyPreset('lastMonth')}>الشهر الماضي</button>
-          <button type="button" className="filter-pill" onClick={() => applyPreset('all')}>كل التواريخ</button>
+          <span className="preset-label"><CalendarRange size={14} /> النطاق:</span>
+          <button type="button" className={`filter-pill ${activePreset === 'all' ? 'filter-pill-active' : ''}`} onClick={() => applyPreset('all')}>الحساب كامل</button>
+          <button type="button" className={`filter-pill ${activePreset === 'today' ? 'filter-pill-active' : ''}`} onClick={() => applyPreset('today')}>اليوم</button>
+          <button type="button" className={`filter-pill ${activePreset === 'week' ? 'filter-pill-active' : ''}`} onClick={() => applyPreset('week')}>آخر 7 أيام</button>
+          <button type="button" className={`filter-pill ${activePreset === 'month' ? 'filter-pill-active' : ''}`} onClick={() => applyPreset('month')}>هذا الشهر</button>
+          <button type="button" className={`filter-pill ${activePreset === 'lastMonth' ? 'filter-pill-active' : ''}`} onClick={() => applyPreset('lastMonth')}>الشهر الماضي</button>
         </div>
 
         <div className="form-grid-four">
@@ -328,16 +369,18 @@ export function DateRangeInvoiceModal({
             <input
               className="form-input numeric-input"
               type="date"
+              dir="ltr"
               value={dateFrom}
-              onChange={(e) => setDateFrom(e.target.value)}
+              onChange={(e) => { setDateFrom(e.target.value); setActivePreset('custom') }}
             />
           </Field>
           <Field label="إلى تاريخ">
             <input
               className="form-input numeric-input"
               type="date"
+              dir="ltr"
               value={dateTo}
-              onChange={(e) => setDateTo(e.target.value)}
+              onChange={(e) => { setDateTo(e.target.value); setActivePreset('custom') }}
             />
           </Field>
           <Field label="العملة">
@@ -558,7 +601,7 @@ export function DateRangeInvoiceModal({
             <FilePlus2 size={16} /> حفظ كفاتورة بالسجل
           </Button>
           <Button onClick={() => void handleDownloadPdf()} disabled={!selectedOperations.length || busy}>
-            <FileDown size={16} /> {busy ? 'جارٍ التجهيز...' : 'تنزيل PDF ملونة'}
+            <FileDown size={16} /> {busy ? 'جارٍ التجهيز...' : 'تنزيل PDF مجدولة'}
           </Button>
         </div>
       </div>

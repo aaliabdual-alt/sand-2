@@ -47,3 +47,35 @@ export function localToday() {
   const date = new Date()
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 }
+
+export async function imageFileToAvatarDataUrl(file: File, size = 256): Promise<string> {
+  if (!file.type.startsWith('image/')) throw new Error('اختر ملف صورة صالحاً (PNG أو JPG أو WebP).')
+  if (file.size > MAX_ATTACHMENT_BYTES) throw new Error('حجم الصورة يجب ألا يتجاوز 5 ميجابايت.')
+  const rawUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onerror = () => reject(new Error('تعذرت قراءة الصورة.'))
+    reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('تعذرت قراءة الصورة.'))
+    reader.readAsDataURL(file)
+  })
+  return new Promise((resolve) => {
+    const img = new Image()
+    img.onerror = () => resolve(rawUrl)
+    img.onload = () => {
+      try {
+        const canvas = document.createElement('canvas')
+        canvas.width = size
+        canvas.height = size
+        const ctx = canvas.getContext('2d')
+        if (!ctx) return resolve(rawUrl)
+        const minSide = Math.min(img.width, img.height)
+        const sx = (img.width - minSide) / 2
+        const sy = (img.height - minSide) / 2
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size)
+        resolve(canvas.toDataURL('image/jpeg', 0.84))
+      } catch {
+        resolve(rawUrl)
+      }
+    }
+    img.src = rawUrl
+  })
+}

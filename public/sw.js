@@ -1,6 +1,6 @@
 /* سند: service worker for offline-first app shell. */
 const CACHE_PREFIX = 'sind-';
-const CACHE_NAME = 'sind-shell-v9';
+const CACHE_NAME = 'sind-shell-v19';
 const APP_SHELL = [
   '/',
   '/manifest.webmanifest',
@@ -11,6 +11,14 @@ const APP_SHELL = [
   '/icon-light-32x32.png',
   '/icon-dark-32x32.png',
   '/assets/aistudio/________________cc9ee62a.png',
+  '/assets/aistudio/1798139165018_4f6f8e91.png',
+  '/assets/aistudio/image_88afbce9-154f-4fee-b497-1473ef413e2c_ee419bca.png',
+  '/assets/aistudio/1798139905802_dabe51fc.png',
+  '/assets/aistudio/image_ff87ac8a-1f1b-40e6-8d44-e449682f119a_390adc3b.png',
+  '/assets/aistudio/image_e9ded155-2fe2-4df1-bfeb-95bcc7add063_8ae16c62.png',
+  '/assets/aistudio/1798151055210_09711b5d.png',
+  '/assets/aistudio/1798140534293_155dbd73.png',
+  '/assets/aistudio/1798140251915_5e2d4b18.png',
 ];
 
 async function precacheAppShell() {

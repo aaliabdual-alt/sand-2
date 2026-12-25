@@ -26,7 +26,8 @@ import {
   DuoTransfer,
   DuoWallets,
 } from '../duotone-icons'
-import type { QuickCreateKind, ViewId } from '../view-types'
+import type { QuickCreateKind, TransactionPresetKind, ViewId } from '../view-types'
+import type { SettingsTab } from './settings-page'
 
 interface ServiceTileItem {
   id: string
@@ -39,42 +40,46 @@ export function ServicesPage({
   theme = 'light',
   onThemeToggle,
   onNavigate,
+  onOpenSettingsTab,
+  onOpenAccountsFilter,
   onQuickCreate,
   onOpenStatement,
 }: {
   theme?: 'light' | 'dark'
   onThemeToggle?: () => void
   onNavigate: (view: ViewId) => void
-  onQuickCreate: (kind: QuickCreateKind) => void
+  onOpenSettingsTab?: (tab: SettingsTab) => void
+  onOpenAccountsFilter?: (filter: 'all' | 'wallet') => void
+  onQuickCreate: (kind: QuickCreateKind, preset?: TransactionPresetKind) => void
   onOpenStatement: () => void
 }) {
   const tiles: ServiceTileItem[] = [
-    { id: 'income', label: 'دخل', icon: <DuoIncome size={34} />, onClick: () => onQuickCreate('transaction') },
-    { id: 'expense', label: 'مصروف', icon: <DuoExpense size={34} />, onClick: () => onQuickCreate('transaction') },
-    { id: 'transfer', label: 'تحويل', icon: <DuoTransfer size={34} />, onClick: () => onQuickCreate('transfer') },
+    { id: 'income', label: 'دخل', icon: <DuoIncome size={30} />, onClick: () => onQuickCreate('transaction', 'income') },
+    { id: 'expense', label: 'مصروف', icon: <DuoExpense size={30} />, onClick: () => onQuickCreate('transaction', 'expense') },
+    { id: 'transfer', label: 'تحويل', icon: <DuoTransfer size={30} />, onClick: () => onQuickCreate('transfer') },
 
-    { id: 'accounts', label: 'الحسابات', icon: <DuoAccounts size={34} />, onClick: () => onNavigate('accounts') },
-    { id: 'wallets', label: 'المحافظ', icon: <DuoWallets size={34} />, onClick: () => onNavigate('accounts') },
-    { id: 'debts', label: 'الديون', icon: <DuoDebts size={34} />, onClick: () => onNavigate('debts') },
+    { id: 'accounts', label: 'الحسابات', icon: <DuoAccounts size={30} />, onClick: () => (onOpenAccountsFilter ? onOpenAccountsFilter('all') : onNavigate('accounts')) },
+    { id: 'wallets', label: 'المحافظ', icon: <DuoWallets size={30} />, onClick: () => (onOpenAccountsFilter ? onOpenAccountsFilter('wallet') : onNavigate('accounts')) },
+    { id: 'debts', label: 'الديون', icon: <DuoDebts size={30} />, onClick: () => onNavigate('debts') },
 
-    { id: 'invoices', label: 'الفواتير', icon: <DuoInvoices size={34} />, onClick: () => onNavigate('invoices') },
-    { id: 'statement', label: 'كشف حساب', icon: <DuoStatement size={34} />, onClick: onOpenStatement },
-    { id: 'notes', label: 'الملاحظات', icon: <DuoNotes size={34} />, onClick: () => onNavigate('notes') },
+    { id: 'invoices', label: 'الفواتير', icon: <DuoInvoices size={30} />, onClick: () => onNavigate('invoices') },
+    { id: 'statement', label: 'كشف حساب', icon: <DuoStatement size={30} />, onClick: onOpenStatement },
+    { id: 'notes', label: 'الملاحظات', icon: <DuoNotes size={30} />, onClick: () => onNavigate('notes') },
 
-    { id: 'new-debt', label: 'دين جديد', icon: <DuoNewDebt size={34} />, onClick: () => onQuickCreate('debt') },
-    { id: 'new-invoice', label: 'فاتورة جديدة', icon: <DuoNewInvoice size={34} />, onClick: () => onQuickCreate('invoice') },
-    { id: 'batch', label: 'تسجيل متعدد', icon: <DuoBatch size={34} />, onClick: () => onNavigate('batch') },
+    { id: 'new-debt', label: 'دين جديد', icon: <DuoNewDebt size={30} />, onClick: () => onQuickCreate('debt') },
+    { id: 'new-invoice', label: 'فاتورة جديدة', icon: <DuoNewInvoice size={30} />, onClick: () => onQuickCreate('invoice') },
+    { id: 'rates', label: 'أسعار الصرف', icon: <DuoRates size={30} />, onClick: () => (onOpenSettingsTab ? onOpenSettingsTab('appearance') : onNavigate('settings')) },
 
-    { id: 'reports', label: 'التقارير', icon: <DuoReports size={34} />, onClick: () => onNavigate('reports') },
-    { id: 'backup', label: 'نسخة احتياطية', icon: <DuoBackup size={34} />, onClick: () => onNavigate('settings') },
-    { id: 'people', label: 'الأشخاص', icon: <DuoPeople size={34} />, onClick: () => onNavigate('people') },
+    { id: 'reports', label: 'التقارير', icon: <DuoReports size={30} />, onClick: () => onNavigate('reports') },
+    { id: 'backup', label: 'نسخة احتياطية', icon: <DuoBackup size={30} />, onClick: () => (onOpenSettingsTab ? onOpenSettingsTab('backup') : onNavigate('settings')) },
+    { id: 'categories', label: 'التصنيفات', icon: <DuoCategories size={30} />, onClick: () => (onOpenSettingsTab ? onOpenSettingsTab('appearance') : onNavigate('settings')) },
 
-    { id: 'assistant', label: 'المساعد الذكي', icon: <DuoBot size={34} />, onClick: () => onNavigate('assistant') },
-    { id: 'tables', label: 'الجداول', icon: <DuoTables size={34} />, onClick: () => onNavigate('tables') },
-    { id: 'documents', label: 'المستندات', icon: <DuoDocuments size={34} />, onClick: () => onNavigate('documents') },
+    { id: 'batch', label: 'تسجيل متعدد', icon: <DuoBatch size={30} />, onClick: () => onNavigate('batch') },
+    { id: 'people', label: 'الأشخاص', icon: <DuoPeople size={30} />, onClick: () => onNavigate('people') },
+    { id: 'assistant', label: 'المساعد الذكي', icon: <DuoBot size={30} />, onClick: () => onNavigate('assistant') },
 
-    { id: 'categories', label: 'التصنيفات', icon: <DuoCategories size={32} />, onClick: () => onNavigate('settings') },
-    { id: 'rates', label: 'العملات', icon: <DuoRates size={32} />, onClick: () => onNavigate('settings') },
+    { id: 'tables', label: 'الجداول', icon: <DuoTables size={30} />, onClick: () => onNavigate('tables') },
+    { id: 'documents', label: 'المستندات', icon: <DuoDocuments size={30} />, onClick: () => onNavigate('documents') },
   ]
 
   return (

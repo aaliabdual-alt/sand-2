@@ -26,9 +26,12 @@ import {
   type Invoice, type Person, type Reminder, type SavedSearch, type Transaction, type VaultData,
 } from '@/lib/sind/types'
 import { clearRememberedSession } from '@/lib/sind/database'
+import { dispatchLocalNotification, playGentleReminderChime } from '@/lib/sind/phone'
 import { AuthScreen } from './auth-screen'
+import type { TransactionPresetKind } from './view-types'
 import { ErrorBoundary } from './error-boundary'
 import { PinLockScreen } from './pin-lock-screen'
+import { PWAInstallControl } from './pwa-install-card'
 import { Sidebar, Topbar, MobileNavigation, navigationItems } from './navigation'
 import { DashboardPage } from './pages/dashboard-page'
 import { ServicesPage } from './pages/services-page'
@@ -46,7 +49,7 @@ import { RemindersPage } from './pages/reminders-page'
 import { DocumentsPage } from './pages/documents-page'
 import { FinancialAccountsPage } from './pages/accounts-page'
 import { NotesPage } from './pages/notes-page'
-import { SettingsPage } from './pages/settings-page'
+import { SettingsPage, type SettingsTab } from './pages/settings-page'
 import type { QuickCreateKind, ViewId } from './view-types'
 import { BrandMark, Button, Field, IconButton, Modal, Toast } from './ui'
 
@@ -100,6 +103,10 @@ export function SindApp() {
   const [initialDebtPerson, setInitialDebtPerson] = useState<Person | null>(null)
   const [initialTransactionPerson, setInitialTransactionPerson] = useState<Person | null>(null)
   const [initialTransactionAccountId, setInitialTransactionAccountId] = useState('')
+  const [initialTransactionPreset, setInitialTransactionPreset] = useState<TransactionPresetKind | undefined>(undefined)
+  const [returnAfterQuickTx, setReturnAfterQuickTx] = useState(false)
+  const viewHistoryRef = useRef<ViewId[]>([])
+  const viewRef = useRef<ViewId>('home')
   const [transferFromRequest, setTransferFromRequest] = useState<{ accountId: string; id: number } | null>(null)
   const [transactionEditRequest, setTransactionEditRequest] = useState<{ transactionId: string; id: number } | null>(null)
   const transactionEditRequestCounter = useRef(0)
@@ -107,7 +114,53 @@ export function SindApp() {
   const [toast, setToast] = useState('')
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [online, setOnline] = useState(true)
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('appearance')
+  const [accountsFilter, setAccountsFilter] = useState<'all' | 'cash' | 'wallet' | 'hidden' | 'archived'>('all')
   const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null)
+
+  useEffect(() => {
+    viewRef.current = view
+  }, [view])
+
+  const navigateTo = useCallback((nextView: ViewId, options?: { replace?: boolean; resetStack?: boolean }) => {
+    const current = viewRef.current
+    if (options?.resetStack) {
+      viewHistoryRef.current = []
+    } else if (!options?.replace && current !== nextView) {
+      const stack = viewHistoryRef.current
+      if (stack[stack.length - 1] !== current) {
+        stack.push(current)
+        if (stack.length > 24) stack.shift()
+      }
+      if (typeof window !== 'undefined') {
+        try {
+          window.history.pushState({ sindView: nextView }, '')
+        } catch {
+          // ignore history errors inside restricted webviews
+        }
+      }
+    }
+    setView(nextView)
+  }, [])
+
+  const goBack = useCallback(() => {
+    const prev = viewHistoryRef.current.pop()
+    setReturnAfterQuickTx(false)
+    setView(prev ?? 'home')
+  }, [])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const handlePopState = () => {
+      if (viewHistoryRef.current.length > 0) {
+        const prev = viewHistoryRef.current.pop()
+        setReturnAfterQuickTx(false)
+        setView(prev ?? 'home')
+      }
+    }
+    window.addEventListener('popstate', handlePopState)
+    return () => window.removeEventListener('popstate', handlePopState)
+  }, [])
 
   const clearToast = useCallback(() => setToast(''), [])
 
@@ -166,8 +219,16 @@ export function SindApp() {
       event.preventDefault()
       setInstallPrompt(event as InstallPromptEvent)
     }
+    const handleAppInstalled = () => {
+      setInstallPrompt(null)
+      setToast('تم تثبيت تطبيق سند على جهازك بنجاح.')
+    }
     window.addEventListener('beforeinstallprompt', handleInstallPrompt)
-    return () => window.removeEventListener('beforeinstallprompt', handleInstallPrompt)
+    window.addEventListener('appinstalled', handleAppInstalled)
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleInstallPrompt)
+      window.removeEventListener('appinstalled', handleAppInstalled)
+    }
   }, [])
 
   useEffect(() => {
@@ -179,6 +240,22 @@ export function SindApp() {
       // Ignore storage failures
     }
   }, [session?.data.settings.theme])
+
+  // Handle Android home-screen app shortcut deep links (?action=expense|income, ?page=debts|invoices)
+  useEffect(() => {
+    if (!session || typeof window === 'undefined') return
+    const params = new URLSearchParams(window.location.search)
+    const action = params.get('action')
+    const page = params.get('page')
+    if (!action && !page) return
+    if (action === 'expense' || action === 'income') {
+      setView('transactions')
+      setCreateRequest({ kind: 'transaction', id: ++createRequestCounter.current })
+    } else if (page === 'debts' || page === 'invoices' || page === 'accounts' || page === 'reports') {
+      setView(page)
+    }
+    window.history.replaceState({}, '', window.location.pathname)
+  }, [session?.accountId])
 
   // One-time upgrade of legacy blue ('ocean') vault accent to crimson ('rose')
   useEffect(() => {
@@ -244,21 +321,34 @@ export function SindApp() {
       const due = session.data.reminders.filter((reminder) => !reminder.completed && !reminder.notifiedAt && new Date(reminder.dateTime).getTime() <= now)
       if (!due.length) return
       const first = due[0]
-      if ('Notification' in window && Notification.permission === 'granted') {
-        try { new Notification(`سند · ${first.title}`, { body: first.note || 'حان موعد تذكيرك.', icon: '/icon-512.png' }) } catch { setToast(`حان موعد: ${first.title}`) }
-      } else {
-        setToast(`حان موعد: ${first.title}${due.length > 1 ? `، ولديك ${due.length - 1} تذكيرات أخرى` : ''}`)
-      }
+      playGentleReminderChime()
+      void dispatchLocalNotification(
+        `سند · ${first.title}`,
+        first.note || 'حان موعد تذكيرك.',
+      )
+      setToast(`حان موعد: ${first.title}${due.length > 1 ? ` (+${due.length - 1} تذكيرات أخرى)` : ''}`)
       const notifiedAt = new Date().toISOString()
       void commitData((draft) => {
         due.forEach((item) => {
           const reminder = draft.reminders.find((entry) => entry.id === item.id)
-          if (reminder && !reminder.notifiedAt && !reminder.completed) reminder.notifiedAt = notifiedAt
+          if (!reminder || reminder.notifiedAt || reminder.completed) return
+          if (reminder.repeat && reminder.repeat !== 'none') {
+            const nextDate = new Date(reminder.dateTime)
+            while (nextDate.getTime() <= now) {
+              if (reminder.repeat === 'daily') nextDate.setDate(nextDate.getDate() + 1)
+              else if (reminder.repeat === 'weekly') nextDate.setDate(nextDate.getDate() + 7)
+              else nextDate.setMonth(nextDate.getMonth() + 1)
+            }
+            reminder.dateTime = nextDate.toISOString()
+            reminder.notifiedAt = undefined
+          } else {
+            reminder.notifiedAt = notifiedAt
+          }
         })
       }).catch(() => undefined)
     }
     checkReminders()
-    const timer = window.setInterval(checkReminders, 60_000)
+    const timer = window.setInterval(checkReminders, 20_000)
     return () => window.clearInterval(timer)
   }, [session?.accountId, session?.data.reminders, session?.data.settings.remindersEnabled, commitData])
 
@@ -320,42 +410,52 @@ export function SindApp() {
     }
   }, [])
 
-  function openQuickCreate(kind: QuickCreateKind, person?: Person) {
+  function openQuickCreate(kind: QuickCreateKind, personOrPreset?: Person | TransactionPresetKind) {
     setQuickMenuOpen(false)
+    const isPreset = typeof personOrPreset === 'string'
+    const person = isPreset ? undefined : personOrPreset
+    const preset = isPreset ? personOrPreset : undefined
     if (kind === 'debt' && person) setInitialDebtPerson(person)
-    if (kind === 'transaction') setInitialTransactionPerson(person ?? null)
+    if (kind === 'transaction') {
+      setInitialTransactionPerson(person ?? null)
+      setInitialTransactionPreset(preset)
+      setReturnAfterQuickTx(viewRef.current !== 'transactions')
+    }
     const destinations: Record<QuickCreateKind, ViewId> = {
       transaction: 'transactions', debt: 'debts', person: 'people', invoice: 'invoices', transfer: 'accounts', note: 'notes', batch: 'batch',
     }
-    setView(destinations[kind])
+    navigateTo(destinations[kind])
     setCreateRequest({ kind, id: ++createRequestCounter.current })
   }
 
   function requestAccountEdit(accountId: string) {
     setAccountEditRequest({ accountId, id: ++accountRequestCounter.current })
-    setView('accounts')
+    navigateTo('accounts')
   }
 
   function requestAccountStatement(accountId: string) {
     setAccountStatementRequest({ accountId, id: ++accountRequestCounter.current })
-    setView('accounts')
+    navigateTo('accounts')
   }
 
   function requestTransferFromAccount(accountId: string) {
     setTransferFromRequest({ accountId, id: ++accountRequestCounter.current })
-    setView('accounts')
+    navigateTo('accounts')
   }
 
   function requestTransactionForAccount(accountId: string) {
     setInitialTransactionPerson(null)
+    setInitialTransactionPreset('expense')
     setInitialTransactionAccountId(accountId)
-    setView('transactions')
+    setReturnAfterQuickTx(viewRef.current !== 'transactions')
+    navigateTo('transactions')
     setCreateRequest({ kind: 'transaction', id: ++createRequestCounter.current })
   }
 
   function requestTransactionEdit(transactionId: string) {
+    setReturnAfterQuickTx(viewRef.current !== 'transactions')
     setTransactionEditRequest({ transactionId, id: ++transactionEditRequestCounter.current })
-    setView('transactions')
+    navigateTo('transactions')
     setSearchQuery('')
   }
 
@@ -747,7 +847,7 @@ export function SindApp() {
   async function deleteTransaction(transactionId: string) {
     await commitData((draft) => {
       const existing = draft.transactions.find((item) => item.id === transactionId)
-      const deletableKinds = ['income', 'expense', 'remittance-in', 'remittance-out', 'deposit', 'withdrawal', 'note', 'other']
+      const deletableKinds = ['income', 'expense', 'remittance-in', 'remittance-out', 'deposit', 'withdrawal', 'correction', 'note', 'other']
       if (!existing || !deletableKinds.includes(existing.kind) || existing.debtId || existing.invoiceId || existing.transferId || existing.reversalOf || existing.status === 'reversed') {
         throw new Error('لا يمكن حذف هذه الحركة مباشرة من السجل.')
       }
@@ -756,6 +856,35 @@ export function SindApp() {
       appendActivity(draft, 'حذف سجل حركة', 'transaction', existing.description || existing.category, transactionId)
     })
     setToast('تم حذف السجل وتحديث رصيد الحساب.')
+  }
+
+  async function clearOperations(scope: 'account' | 'all', accountId?: string) {
+    await commitData((draft) => {
+      const now = new Date().toISOString()
+      if (scope === 'account' && accountId) {
+        const target = draft.accounts.find((item) => item.id === accountId)
+        if (!target) throw new Error('لم يتم العثور على الحساب المحدد.')
+        draft.transactions = draft.transactions.filter((item) => (item.accountId ?? draft.accounts[0]?.id) !== accountId)
+        target.openingBalance = 0
+        target.openingBalances = Object.fromEntries(accountCurrencies(target).map((curr) => [curr, 0]))
+        target.updatedAt = now
+        appendActivity(draft, 'تصفير عمليات حساب', 'system', `تم تصفير حركات ورصيد ${target.name}.`, accountId)
+        return
+      }
+      draft.transactions = []
+      draft.debts = []
+      draft.invoices = []
+      draft.settings.nextInvoiceNumber = 1
+      draft.accounts = draft.accounts.map((acc) => ({
+        ...acc,
+        openingBalance: 0,
+        openingBalances: Object.fromEntries(accountCurrencies(acc).map((curr) => [curr, 0])),
+        updatedAt: now,
+      }))
+      draft.people = draft.people.map((person) => ({ ...person, openingBalance: 0 }))
+      draft.activityLog = []
+    })
+    setToast(scope === 'account' ? 'تم تصفير عمليات الحساب وتحديث رصيده إلى الصفر.' : 'تم تصفير جميع العمليات والأرصدة بنجاح.')
   }
 
   async function reverseTransaction(transactionId: string) {
@@ -1091,14 +1220,8 @@ export function SindApp() {
 
   if (!session && restoringSession) {
     return (
-      <main className="auth-restoring" dir="rtl" aria-live="polite">
-        <div className="auth-restoring-card">
-          <div className="brand-lockup">
-            <BrandMark />
-            <span className="brand-name">سند</span>
-          </div>
-          <p role="status">جارٍ فتح الخزنة المحلية الآمنة...</p>
-        </div>
+      <main className="auth-restoring auth-restoring-minimal" dir="rtl" aria-live="polite" aria-label="جارٍ التحميل">
+        <span className="startup-spinner" aria-hidden="true" />
       </main>
     )
   }
@@ -1216,6 +1339,7 @@ export function SindApp() {
               onQuickCreate={openQuickCreate}
               onOpenSearch={() => setAdvancedSearchOpen(true)}
               onThemeToggle={() => void commitData((draft) => { const next = draft.settings.theme === 'dark' ? 'light' : 'dark'; draft.settings.theme = next; draft.settings.themePreference = next }).catch((error) => setToast(error instanceof Error ? error.message : 'تعذر تغيير المظهر.'))}
+              onOpenAccountsFilter={(filter) => { setAccountsFilter(filter); navigateTo('accounts') }}
               onOpenAccountStatement={requestAccountStatement}
               onEditAccount={requestAccountEdit}
               onHideAccount={(accountId) => {
@@ -1228,22 +1352,26 @@ export function SindApp() {
               onRemoveCustomColor={removeCustomAccountColor}
               onTransferFromAccount={requestTransferFromAccount}
               onQuickTransactionForAccount={requestTransactionForAccount}
+              onEditTransaction={requestTransactionEdit}
             />
           )}
           {view === 'services' && (
             <ServicesPage
               theme={session.data.settings.theme}
               onThemeToggle={() => void commitData((draft) => { const next = draft.settings.theme === 'dark' ? 'light' : 'dark'; draft.settings.theme = next; draft.settings.themePreference = next }).catch((error) => setToast(error instanceof Error ? error.message : 'تعذر تغيير المظهر.'))}
-              onNavigate={setView}
+              onNavigate={(nextView) => navigateTo(nextView)}
+              onOpenSettingsTab={(tab) => { setSettingsTab(tab); navigateTo('settings') }}
+              onOpenAccountsFilter={(filter) => { setAccountsFilter(filter); navigateTo('accounts') }}
               onQuickCreate={openQuickCreate}
-              onOpenStatement={() => setView('reports')}
+              onOpenStatement={() => navigateTo('reports')}
             />
           )}
           {view === 'profile' && (
             <ProfilePage
               session={session}
               onCommit={commitData}
-              onNavigate={setView}
+              onNavigate={(nextView) => navigateTo(nextView)}
+              onOpenSettingsTab={(tab) => { setSettingsTab(tab); navigateTo('settings') }}
               onLock={() => void lockAccount()}
               onNotify={setToast}
             />
@@ -1253,11 +1381,14 @@ export function SindApp() {
               data={session.data}
               onNavigate={setView}
               onNotify={setToast}
+              onBack={goBack}
+              onSaveDocument={saveDocument}
             />
           )}
           {view === 'batch' && (
             <BatchEntryPage
               data={session.data}
+              onBack={goBack}
               onSaveBatch={saveBatchEntries}
               onUpdateTransaction={saveTransaction}
               onDeleteTransaction={deleteTransaction}
@@ -1272,6 +1403,7 @@ export function SindApp() {
           {view === 'accounts' && (
             <FinancialAccountsPage
               data={session.data}
+              onBack={goBack}
               onSaveAccount={saveFinancialAccount}
               onReorder={(fromId, toId) => reorderFinancialAccounts(fromId, toId)}
               onTransfer={createTransfer}
@@ -1287,6 +1419,9 @@ export function SindApp() {
               transferFromRequest={transferFromRequest}
               onTransferFromRequestHandled={consumeTransferFromRequest}
               onQuickTransactionForAccount={requestTransactionForAccount}
+              onSaveDocument={saveDocument}
+              onNotify={setToast}
+              initialFilter={accountsFilter}
             />
           )}
           {view === 'people' && (
@@ -1324,10 +1459,15 @@ export function SindApp() {
           {view === 'transactions' && (
             <TransactionsPage
               data={session.data}
+              onBack={goBack}
+              returnOnClose={returnAfterQuickTx}
               onSave={saveTransaction}
               onReverse={reverseTransaction}
               onDelete={deleteTransaction}
-              onOpenBatchEntry={() => setView('batch')}
+              onClearOperations={clearOperations}
+              onOpenBatchEntry={() => navigateTo('batch')}
+              initialKind={initialTransactionPreset}
+              onInitialKindUsed={() => setInitialTransactionPreset(undefined)}
               initialPerson={initialTransactionPerson}
               onInitialPersonUsed={() => setInitialTransactionPerson(null)}
               initialAccountId={initialTransactionAccountId}
@@ -1364,12 +1504,27 @@ export function SindApp() {
             />
           )}
           {view === 'analytics' && <ReportsPage data={session.data} />}
-          {view === 'reminders' && <RemindersPage data={session.data} onSave={saveReminder} onToggle={toggleReminder} onDelete={deleteReminder} onOpenDebt={(debt) => { setInitialDebtId(debt.id); setView('debts') }} />}
+          {view === 'reminders' && (
+            <RemindersPage
+              data={session.data}
+              onSave={saveReminder}
+              onToggle={toggleReminder}
+              onDelete={deleteReminder}
+              onOpenDebt={(debt) => { setInitialDebtId(debt.id); setView('debts') }}
+              onToggleRemindersEnabled={async (enabled) => {
+                await commitData((draft) => { draft.settings.remindersEnabled = enabled })
+                setToast(enabled ? 'تم تفعيل تذكيرات التطبيق.' : 'تم إيقاف تذكيرات التطبيق.')
+              }}
+              onRequestNotifications={requestNotifications}
+              onNotify={setToast}
+            />
+          )}
           {view === 'documents' && <DocumentsPage data={session.data} onSave={saveDocument} onDelete={deleteDocument} />}
           {view === 'notes' && <NotesPage data={session.data} onSave={saveNote} onArchive={archiveNote} onDelete={deleteNote} createRequestId={createRequest?.kind === 'note' ? createRequest.id : 0} onCreateRequestHandled={(id) => consumeCreateRequest('note', id)} />}
           {view === 'settings' && (
             <SettingsPage
               session={session}
+              initialTab={settingsTab}
               onCommit={commitData}
               onPasswordChange={handlePasswordChange}
               onRestore={handleRestore}
@@ -1387,15 +1542,26 @@ export function SindApp() {
 
         <footer className="app-footer">
           <span>سند · حساباتك أوضح، وقراراتك أهدأ.</span>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <ShieldCheck size={14} /> بياناتك محفوظة محلياً ومشفّرة
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <PWAInstallControl canInstall={!!installPrompt} onInstall={installApp} compact />
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <ShieldCheck size={14} /> بياناتك محفوظة محلياً ومشفّرة
+            </span>
           </span>
         </footer>
       </div>
 
       <MobileNavigation
         active={view}
-        onNavigate={(nextView) => { setView(nextView); setSearchQuery('') }}
+        onNavigate={(nextView) => {
+          setReturnAfterQuickTx(false)
+          if (nextView === 'home' || nextView === 'services' || nextView === 'reports' || nextView === 'profile') {
+            navigateTo(nextView, { resetStack: true })
+          } else {
+            navigateTo(nextView)
+          }
+          setSearchQuery('')
+        }}
         onOpenQuickCreate={() => setQuickMenuOpen(true)}
       />
 

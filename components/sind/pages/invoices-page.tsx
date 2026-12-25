@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import {
   CalendarDays, CalendarRange, CheckCircle2, Clock3, Download, FileDown, FileSpreadsheet,
-  FileText, FolderUp, Paperclip, Pencil, Plus, Printer, Search, Share2, Trash2, Upload,
+  FileText, FolderUp, MessageCircle, Paperclip, Pencil, Phone, Plus, Printer, Search, Share2, Trash2, Upload,
 } from 'lucide-react'
 import type {
   Attachment, DocumentFile, Invoice, InvoiceAccent, InvoiceDocumentType,
@@ -15,6 +15,7 @@ import {
 } from '@/lib/sind/calculations'
 import { downloadAttachment, exportExcel, fileToAttachment, localToday, printDocument } from '@/lib/sind/browser'
 import { renderInvoicePdf, triggerBlobDownload } from '@/lib/sind/invoice-pdf'
+import { buildTelUrl, buildWhatsAppUrl } from '@/lib/sind/phone'
 import { DateRangeInvoiceModal } from '../date-range-invoice-modal'
 import { PersonPicker } from '../person-picker'
 import { AmountWordsHint, BrandMark, Button, EmptyState, Field, IconButton, Modal, PageHeading, Panel, StatusBadge } from '../ui'
@@ -67,6 +68,7 @@ export function InvoicesPage({
   const [error, setError] = useState('')
   const [documentType, setDocumentType] = useState<InvoiceDocumentType>('sales')
   const [customer, setCustomer] = useState('')
+  const [customerPhone, setCustomerPhone] = useState('')
   const [customerPersonId, setCustomerPersonId] = useState('')
   const [accountId, setAccountId] = useState(data.accounts.find((account) => !account.archived)?.id ?? '')
   const [invoiceCurrency, setInvoiceCurrency] = useState(data.accounts.find((account) => !account.archived)?.currency ?? data.settings.defaultCurrency)
@@ -140,6 +142,7 @@ export function InvoicesPage({
     setEditing(invoice ?? null)
     setDocumentType(invoice?.documentType ?? 'sales')
     setCustomer(invoice?.customer ?? '')
+    setCustomerPhone(invoice?.customerPhone ?? (invoice?.customerPersonId ? data.people.find((p) => p.id === invoice.customerPersonId)?.phone ?? '' : ''))
     setCustomerPersonId(invoice?.customerPersonId ?? '')
     const nextAccount = activeAccounts.find((account) => account.id === invoice?.accountId) ?? activeAccounts[0]
     setAccountId(nextAccount?.id ?? '')
@@ -238,6 +241,7 @@ export function InvoicesPage({
       number: editing?.number ?? `${typeTag}-${new Date(`${date}T12:00:00`).getFullYear()}-${String(data.settings.nextInvoiceNumber).padStart(4, '0')}`,
       documentType,
       customer: customer.trim(),
+      customerPhone: customerPhone.trim() || undefined,
       accountId: invoiceAccount.id,
       currency: invoiceCurrency,
       customerPersonId: customerPersonId || undefined,
@@ -393,12 +397,22 @@ export function InvoicesPage({
     }
   }
 
-  async function shareInvoice(invoice: Invoice) {
+  function getInvoicePhone(invoice: Invoice) {
+    return invoice.customerPhone?.trim() || (invoice.customerPersonId ? data.people.find((p) => p.id === invoice.customerPersonId)?.phone?.trim() ?? '' : '')
+  }
+
+  function buildInvoiceShareText(invoice: Invoice) {
     const curr = invoice.currency ?? data.settings.defaultCurrency
     const total = formatMoney(invoiceTotals(invoice).total, curr, data.settings.numberFormat)
     const invoiceDateTime = formatDate(`${invoice.date}T${invoice.time ?? '12:00'}`, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }, data.settings.dateFormat)
     const label = documentTypeLabels[invoice.documentType ?? 'sales']
-    const text = `${label} ${invoice.number}\nالطرف: ${invoice.customer}\nالتاريخ والوقت: ${invoiceDateTime}\nالإجمالي: ${total}`
+    const statusLabel = invoice.status === 'paid' ? 'مدفوع/مكتمل' : invoice.status === 'issued' ? 'معتمد' : 'مسودة'
+    return `${label} رقم ${invoice.number}\nالطرف: ${invoice.customer}\nالتاريخ: ${invoiceDateTime}\nالحالة: ${statusLabel}\nالإجمالي: ${total}`
+  }
+
+  async function shareInvoice(invoice: Invoice) {
+    const label = documentTypeLabels[invoice.documentType ?? 'sales']
+    const text = buildInvoiceShareText(invoice)
     setPdfBusy(true)
     try {
       const { blob, filename } = await renderInvoicePdf(data, invoice, previewAccent ?? invoice.accent ?? data.settings.invoiceAccent)
@@ -562,6 +576,16 @@ export function InvoicesPage({
                           </StatusBadge>
                         </button>
                         <div className="invoice-schedule-actions">
+                          <a
+                            className="icon-button invoice-wa-icon"
+                            href={buildWhatsAppUrl(getInvoicePhone(invoice), buildInvoiceShareText(invoice))}
+                            target="_blank"
+                            rel="noreferrer"
+                            aria-label={`مشاركة ${invoice.number} عبر واتساب`}
+                            title="إرسال عبر واتساب"
+                          >
+                            <MessageCircle size={15} />
+                          </a>
                           <IconButton label={`تنزيل PDF ${invoice.number}`} onClick={() => void downloadColoredPdf(invoice)} disabled={pdfBusy}><FileDown size={16} /></IconButton>
                           <IconButton label={`عرض المستند ${invoice.number}`} onClick={() => openPreview(invoice)}><FileText size={16} /></IconButton>
                           {invoice.status !== 'paid' && <IconButton label={`تعديل المستند ${invoice.number}`} onClick={() => resetForm(invoice)}><Pencil size={15} /></IconButton>}
@@ -595,10 +619,26 @@ export function InvoicesPage({
                 onChange={({ name, personId }) => {
                   setCustomer(name)
                   setCustomerPersonId(personId ?? '')
+                  if (personId) {
+                    const matchedPhone = data.people.find((p) => p.id === personId)?.phone ?? ''
+                    if (matchedPhone) setCustomerPhone(matchedPhone)
+                  }
                 }}
               />
             </Field>
           </div>
+
+          <Field label="رقم هاتف العميل / الطرف (اختياري)" hint="يُستخدم للمشاركة السريعة عبر واتساب أو الاتصال المباشر.">
+            <input
+              className="form-input numeric-input"
+              type="tel"
+              dir="ltr"
+              value={customerPhone}
+              onChange={(event) => setCustomerPhone(event.target.value)}
+              placeholder="مثال: 773562476"
+              maxLength={24}
+            />
+          </Field>
 
           <div className="form-grid-two">
             <Field label={documentType === 'purchase' || documentType === 'payment' ? 'حساب الدفع' : 'حساب التحصيل'}>
@@ -740,6 +780,19 @@ export function InvoicesPage({
                 <Button variant="outline" onClick={() => { setPrintInvoice(selected); printDocument() }}>
                   <Printer size={16} /> طباعة
                 </Button>
+                <a
+                  className="button button-outline invoice-wa-btn"
+                  href={buildWhatsAppUrl(getInvoicePhone(selected), buildInvoiceShareText(selected))}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <MessageCircle size={16} /> واتساب
+                </a>
+                {getInvoicePhone(selected) && (
+                  <a className="button button-outline" href={buildTelUrl(getInvoicePhone(selected))}>
+                    <Phone size={16} /> اتصال
+                  </a>
+                )}
                 <Button variant="outline" onClick={() => void shareInvoice(selected)} disabled={pdfBusy}>
                   <Share2 size={16} /> مشاركة
                 </Button>
@@ -867,7 +920,7 @@ function InvoiceDocument({ data, invoice, currency, numberFormat, dateFormat, ac
   const orgName = data.settings.organizationName?.trim() || data.profile.displayName.trim() || 'مؤسسة سند'
   const orgSubline = [data.settings.organizationPhone?.trim(), data.settings.organizationAddress?.trim()].filter(Boolean).join(' · ') || 'سند · SIND — نظام الحسابات والفواتير المحلي'
   const accountName = data.accounts.find((a) => a.id === invoice.accountId)?.name ?? 'الحساب الافتراضي'
-  const personPhone = invoice.customerPersonId ? data.people.find((p) => p.id === invoice.customerPersonId)?.phone : undefined
+  const personPhone = invoice.customerPhone?.trim() || (invoice.customerPersonId ? data.people.find((p) => p.id === invoice.customerPersonId)?.phone : undefined)
   const amountWords = amountToArabicWords(totals.total, currency)
 
   return (

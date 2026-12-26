@@ -930,7 +930,9 @@ function InvoiceDocument({ data, invoice, currency, numberFormat, dateFormat, ac
           {data.settings.organizationLogo ? (
             <img src={data.settings.organizationLogo} alt={orgName} className="invoice-org-logo" />
           ) : (
-            <img src="/assets/aistudio/1798221313748_bea80055.png" alt="سند" className="invoice-sanad-wordmark" />
+            <span className="invoice-sanad-badge">
+              <img src="/assets/optimized/sanad-logo-navy-wide.webp" alt="سند" className="invoice-sanad-wordmark" />
+            </span>
           )}
           <span>
             <strong>{orgName}</strong>

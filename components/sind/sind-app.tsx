@@ -1373,6 +1373,7 @@ export function SindApp() {
               onTransferFromAccount={requestTransferFromAccount}
               onQuickTransactionForAccount={requestTransactionForAccount}
               onEditTransaction={requestTransactionEdit}
+              onDeleteTransaction={deleteTransaction}
             />
           )}
           {view === 'services' && (

@@ -314,3 +314,45 @@ export function downloadBlob(blob: Blob, filename: string) {
   anchor.click()
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
+
+export async function saveBlobWithPicker(blob: Blob, filename: string): Promise<'saved' | 'downloaded' | 'cancelled'> {
+  type FilePickerWindow = Window & {
+    showSaveFilePicker?: (options?: {
+      suggestedName?: string
+      types?: Array<{ description?: string; accept: Record<string, string[]> }>
+    }) => Promise<{
+      createWritable: () => Promise<{
+        write: (data: Blob) => Promise<void>
+        close: () => Promise<void>
+      }>
+    }>
+  }
+
+  const win = typeof window !== 'undefined' ? (window as FilePickerWindow) : undefined
+  if (win?.showSaveFilePicker) {
+    try {
+      const handle = await win.showSaveFilePicker({
+        suggestedName: filename,
+        types: [
+          {
+            description: 'نسخة سند الاحتياطية المشفرة (.sind)',
+            accept: { 'application/vnd.sind.backup+json': ['.sind'] },
+          },
+        ],
+      })
+      const writable = await handle.createWritable()
+      await writable.write(blob)
+      await writable.close()
+      return 'saved'
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return 'cancelled'
+      }
+      // Fall through to standard download on restricted WebViews
+    }
+  }
+
+  downloadBlob(blob, filename)
+  return 'downloaded'
+}
+

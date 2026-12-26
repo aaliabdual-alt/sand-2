@@ -2,8 +2,8 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import {
-  ArrowDownLeft, ArrowRight, ArrowUpRight, CalendarRange, CheckCircle2, ChevronDown, Download, Layers, Paperclip, Pencil,
-  Plus, Printer, RotateCcw, Search, Trash2, Undo2, WalletCards,
+  ArrowDownLeft, ArrowRight, ArrowUpRight, CalendarRange, CheckCircle2, ChevronDown, Download, FileText, Layers, Paperclip, Pencil,
+  Plus, Printer, RotateCcw, Search, Share2, Trash2, Undo2, WalletCards,
 } from 'lucide-react'
 import type { Attachment, CashDirection, Person, Transaction, TransactionKind, VaultData } from '@/lib/sind/types'
 import type { TransactionPresetKind } from '../view-types'
@@ -13,6 +13,7 @@ import {
   transactionCurrency, transactionDelta,
 } from '@/lib/sind/calculations'
 import { exportExcel, fileToAttachment, localToday, printDocument } from '@/lib/sind/browser'
+import { exportOperationPdf, shareOperation } from '@/lib/sind/operation-actions'
 import { PersonPicker } from '../person-picker'
 import { AmountWordsHint, Button, EmptyState, Field, IconButton, Modal, PageHeading, Panel } from '../ui'
 
@@ -72,6 +73,8 @@ export function TransactionsPage({ data, onBack, returnOnClose = false, onSave, 
   const [attachments, setAttachments] = useState<Attachment[]>([])
   const [error, setError] = useState('')
   const [savedBanner, setSavedBanner] = useState('')
+  const [actionNotice, setActionNotice] = useState('')
+  const [actionBusyId, setActionBusyId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [duplicateWarning, setDuplicateWarning] = useState(false)
   const [extrasOpen, setExtrasOpen] = useState(false)
@@ -339,6 +342,36 @@ export function TransactionsPage({ data, onBack, returnOnClose = false, onSave, 
     }
   }
 
+  async function handleShareTx(transaction: Transaction) {
+    setError('')
+    setActionNotice('')
+    setActionBusyId(transaction.id)
+    try {
+      const result = await shareOperation(data, transaction)
+      if (result === 'copied') setActionNotice('تم نسخ تفاصيل العملية للمشاركة.')
+      else if (result === 'shared') setActionNotice('تمت مشاركة تفاصيل العملية.')
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'تعذرت مشاركة العملية.')
+    } finally {
+      setActionBusyId(null)
+    }
+  }
+
+  async function handlePdfTx(transaction: Transaction) {
+    setError('')
+    setActionNotice('')
+    setActionBusyId(transaction.id)
+    try {
+      const result = await exportOperationPdf(data, transaction)
+      if (result === 'downloaded') setActionNotice('تم تصدير إيصال العملية بصيغة PDF بنجاح.')
+      else if (result === 'shared') setActionNotice('تمت مشاركة ملف PDF للعملية.')
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'تعذر إنشاء ملف PDF للعملية.')
+    } finally {
+      setActionBusyId(null)
+    }
+  }
+
   function exportCurrent() {
     const reversedIds = new Set(data.transactions.flatMap((transaction) => transaction.reversalOf ? [transaction.reversalOf] : []))
     exportExcel(`sind-transactions-${localToday()}`, 'الحركات', transactions.map((item) => ({
@@ -446,6 +479,12 @@ export function TransactionsPage({ data, onBack, returnOnClose = false, onSave, 
       </Panel>
 
       <Panel className="transaction-table-panel">
+        {actionNotice && !formOpen && !reverseTarget && !deleteTarget && (
+          <div className="tx-status-toast" role="status">
+            <CheckCircle2 size={16} />
+            <span>{actionNotice}</span>
+          </div>
+        )}
         {error && !formOpen && !reverseTarget && !deleteTarget && <div className="form-error" role="alert">{error}</div>}
         <div className="table-toolbar">
           <div className="filter-pills" role="group" aria-label="تصفية الحركات">
@@ -520,6 +559,22 @@ export function TransactionsPage({ data, onBack, returnOnClose = false, onSave, 
                           </button>
                         </>
                       )}
+                      <button
+                        type="button"
+                        className="tx-action-btn"
+                        disabled={actionBusyId === transaction.id}
+                        onClick={() => void handleShareTx(transaction)}
+                      >
+                        <Share2 size={14} /> مشاركة
+                      </button>
+                      <button
+                        type="button"
+                        className="tx-action-btn"
+                        disabled={actionBusyId === transaction.id}
+                        onClick={() => void handlePdfTx(transaction)}
+                      >
+                        <FileText size={14} /> PDF
+                      </button>
                       {canReverse(transaction) && (
                         <button type="button" className="tx-action-btn" onClick={() => { setError(''); setReverseTarget(transaction) }}>
                           <Undo2 size={14} /> عكس
@@ -589,6 +644,12 @@ export function TransactionsPage({ data, onBack, returnOnClose = false, onSave, 
                                 </IconButton>
                               </>
                             )}
+                            <IconButton label="مشاركة العملية" onClick={() => void handleShareTx(transaction)} disabled={actionBusyId === transaction.id}>
+                              <Share2 size={15} />
+                            </IconButton>
+                            <IconButton label="طباعة / تصدير PDF" onClick={() => void handlePdfTx(transaction)} disabled={actionBusyId === transaction.id}>
+                              <FileText size={15} />
+                            </IconButton>
                             {canReverse(transaction) && (
                               <IconButton label="تصحيح بعكس الحركة بقيد معاكس" onClick={() => { setError(''); setReverseTarget(transaction) }}>
                                 <Undo2 size={15} />
@@ -621,6 +682,7 @@ export function TransactionsPage({ data, onBack, returnOnClose = false, onSave, 
               ['withdrawal', 'خصم رصيد'],
               ['correction', 'تسوية'],
               ['note', 'ملاحظة'],
+              ['other', 'أخرى'],
             ] as const).map(([itemKind, label]) => (
               <button
                 key={itemKind}
@@ -857,7 +919,42 @@ export function TransactionsPage({ data, onBack, returnOnClose = false, onSave, 
                     حفظ وإضافة أخرى
                   </Button>
                 )}
+                {editing && canDeleteTransaction(editing) && (
+                  <Button
+                    type="button"
+                    variant="danger"
+                    disabled={busy}
+                    onClick={() => {
+                      const target = editing
+                      setFormOpen(false)
+                      setError('')
+                      setDeleteTarget(target)
+                    }}
+                  >
+                    <Trash2 size={15} /> حذف
+                  </Button>
+                )}
               </div>
+              {editing && (
+                <div className="tx-modal-share-bar">
+                  <button
+                    type="button"
+                    className="op-detail-action-btn"
+                    disabled={actionBusyId === editing.id}
+                    onClick={() => void handleShareTx(editing)}
+                  >
+                    <Share2 size={15} /> مشاركة العملية
+                  </button>
+                  <button
+                    type="button"
+                    className="op-detail-action-btn"
+                    disabled={actionBusyId === editing.id}
+                    onClick={() => void handlePdfTx(editing)}
+                  >
+                    <FileText size={15} /> تصدير PDF
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </form>

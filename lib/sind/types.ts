@@ -294,6 +294,7 @@ export interface SindSettings {
   organizationStamp?: string
   thermalPrintWidth?: ThermalPrintWidth
   savedSearches?: SavedSearch[]
+  lastBackupAt?: string
 }
 
 export interface VaultData {

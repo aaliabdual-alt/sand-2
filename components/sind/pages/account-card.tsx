@@ -132,8 +132,14 @@ export function AccountCard({
         </div>
         <div className="acc-card-v2-tools">
           {onHide && !account.archived && (
-            <button type="button" onClick={onHide} aria-label={`${account.hidden ? 'إظهار' : 'إخفاء'} ${account.name}`} title={account.hidden ? 'إظهار' : 'إخفاء'}>
-              {account.hidden ? <Eye size={14} /> : <EyeOff size={14} />}
+            <button
+              type="button"
+              className="is-eye-pure"
+              onClick={onHide}
+              aria-label={`${account.hidden ? 'إظهار' : 'إخفاء'} ${account.name}`}
+              title={account.hidden ? 'إظهار' : 'إخفاء'}
+            >
+              {account.hidden ? <Eye size={17} /> : <EyeOff size={17} />}
             </button>
           )}
           {onArchive && (
@@ -200,9 +206,6 @@ export function AccountCard({
         )}
         <button type="button" onClick={onStatement}>
           <FileText size={14} /> كشف
-        </button>
-        <button type="button" onClick={onEdit} aria-label={`تعديل ${account.name}`}>
-          <Pencil size={14} /> تعديل
         </button>
       </div>
     </article>

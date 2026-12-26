@@ -30,7 +30,7 @@ import {
 } from '@/lib/sind/types'
 import { normalizeAppTheme } from '@/lib/sind/colors'
 import { formatDate, formatFileSize, newId } from '@/lib/sind/calculations'
-import { createBackupFile, downloadBlob, readBackupFile } from '@/lib/sind/accounts'
+import { createBackupFile, readBackupFile, saveBlobWithPicker } from '@/lib/sind/accounts'
 import { fileToAttachment, imageFileToAvatarDataUrl } from '@/lib/sind/browser'
 import { Button, Field, Panel } from '../ui'
 import { PWAInstallControl } from '../pwa-install-card'
@@ -257,8 +257,14 @@ export function SettingsPage({
     setBackupBusy(true)
     try {
       const blob = await createBackupFile(session, backupPassword)
-      downloadBlob(blob, `sind-backup-${new Date().toISOString().slice(0, 10)}.sind`)
-      setBackupPassword(''); setBackupConfirm(''); setSaveMessage('تم إنشاء النسخة المشفّرة وتنزيلها.')
+      const saveResult = await saveBlobWithPicker(blob, `sanad-backup-${new Date().toISOString().slice(0, 10)}.sind`)
+      if (saveResult === 'cancelled') {
+        setSaveMessage('تم إلغاء اختيار مكان الحفظ.')
+        return
+      }
+      const backupTime = new Date().toISOString()
+      await onCommit((draft) => { draft.settings.lastBackupAt = backupTime })
+      setBackupPassword(''); setBackupConfirm(''); setSaveMessage(saveResult === 'saved' ? 'تم حفظ النسخة المشفّرة في المكان الذي اخترته.' : 'تم إنشاء النسخة المشفّرة وتنزيلها.')
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'تعذر إنشاء النسخة الاحتياطية.') } finally { setBackupBusy(false) }
   }
 
@@ -538,7 +544,14 @@ export function SettingsPage({
                 </div>
                 <div className="backup-includes">
                   <ShieldCheck size={17} />
-                  <span><strong>نسخة كاملة ومشفّرة (.sind)</strong><small>الأشخاص، الحسابات، الحركات، الديون، الفواتير، الملاحظات، والمرفقات.</small></span>
+                  <span>
+                    <strong>نسخة كاملة ومشفّرة (.sind)</strong>
+                    <small>
+                      {session.data.settings.lastBackupAt
+                        ? `آخر نسخة محفوظة: ${formatDate(session.data.settings.lastBackupAt, { dateStyle: 'medium' }, session.data.settings.dateFormat)}`
+                        : 'لم يتم إنشاء نسخة احتياطية بعد — يُنصح بحفظ نسخة دورية لأن البيانات محفوظة محلياً فقط.'}
+                    </small>
+                  </span>
                 </div>
                 <Button type="submit" disabled={backupBusy}><Download size={16} />{backupBusy ? 'جارٍ إعداد النسخة...' : 'إنشاء وتنزيل نسخة احتياطية'}</Button>
               </form>

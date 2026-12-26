@@ -3,4 +3,6 @@
     <color name="colorPrimary">#DC0A32</color>
     <color name="colorPrimaryDark">#A40724</color>
     <color name="colorAccent">#DC0A32</color>
+    <color name="splashBackground">#DC0A32</color>
+    <color name="navigationBarColor">#FFFFFF</color>
 </resources>

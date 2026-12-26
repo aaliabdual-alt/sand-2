@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">SANAD</string>
+    <string name="title_activity_main">SANAD</string>
+    <string name="package_name">com.sanad.app</string>
+    <string name="custom_url_scheme">com.sanad.app</string>
+    <string name="exit_confirm_toast">Press back again to exit</string>
+</resources>

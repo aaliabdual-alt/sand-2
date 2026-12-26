@@ -14,11 +14,13 @@
     "android:open": "cap open android",
     "android:build:debug": "cd android && ./gradlew assembleDebug",
     "android:build:release": "cd android && ./gradlew assembleRelease",
+    "android:bundle:release": "cd android && ./gradlew bundleRelease",
     "android:add": "cap add android",
     "check:syntax": "node scripts/check-syntax.mjs",
     "check:all": "npm run check:syntax && npm run check:offline && npm test",
     "android:build:debug:windows": "cd android && gradlew.bat assembleDebug",
-    "android:build:release:windows": "cd android && gradlew.bat assembleRelease"
+    "android:build:release:windows": "cd android && gradlew.bat assembleRelease",
+    "android:bundle:release:windows": "cd android && gradlew.bat bundleRelease"
   },
   "dependencies": {
     "@base-ui/react": "^1.5.0",

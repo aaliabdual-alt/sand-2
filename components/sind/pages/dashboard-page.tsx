@@ -2,8 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import {
+  CheckCircle2,
   Eye,
   EyeOff,
+  FileText,
+  Pencil,
+  Share2,
+  Trash2,
 } from 'lucide-react'
 import {
   DuoAccounts,
@@ -23,15 +28,22 @@ import {
   DuoTransfer,
   DuoWallets,
 } from '../duotone-icons'
-import type { FinancialAccount, TransactionKind, VaultData } from '@/lib/sind/types'
+import type { FinancialAccount, Transaction, TransactionKind, VaultData } from '@/lib/sind/types'
 import {
   accountBalance,
   accountCurrencies,
   formatDate,
   formatMoney,
+  transactionCurrency,
   transactionDelta,
 } from '@/lib/sind/calculations'
-import { Button } from '../ui'
+import {
+  canEditOrDeleteOperation,
+  exportOperationPdf,
+  operationLinkedHint,
+  shareOperation,
+} from '@/lib/sind/operation-actions'
+import { Button, Modal } from '../ui'
 import { PromoBannerCarousel } from '../promo-banner-carousel'
 import { CardArcPattern } from './card-arc-pattern'
 import type { QuickCreateKind, TransactionPresetKind, ViewId } from '../view-types'
@@ -83,6 +95,7 @@ export function DashboardPage({
   onOpenAccountsFilter,
   onOpenAccountStatement,
   onEditTransaction,
+  onDeleteTransaction,
 }: {
   data: VaultData
   theme?: 'light' | 'dark'
@@ -103,10 +116,16 @@ export function DashboardPage({
   onTransferFromAccount?: (accountId: string) => void
   onQuickTransactionForAccount?: (accountId: string) => void
   onEditTransaction?: (transactionId: string) => void
+  onDeleteTransaction?: (transactionId: string) => Promise<void>
 }) {
   const [greeting, setGreeting] = useState('مساء الخير')
   const [balanceHidden, setBalanceHidden] = useState(false)
   const [activeIndex, setActiveIndex] = useState(0)
+  const [selectedTx, setSelectedTx] = useState<Transaction | null>(null)
+  const [confirmDeleteTx, setConfirmDeleteTx] = useState(false)
+  const [opBusy, setOpBusy] = useState(false)
+  const [opFeedback, setOpFeedback] = useState('')
+  const [opError, setOpError] = useState('')
 
   const trackRef = useRef<HTMLDivElement>(null)
   const slotRefs = useRef<(HTMLDivElement | null)[]>([])
@@ -516,9 +535,10 @@ export function DashboardPage({
                     type="button"
                     className="fintech-recent-row"
                     onClick={() => {
-                      const canDirectEdit = !tx.debtId && !tx.invoiceId && !tx.transferId && !tx.reversalOf && tx.status !== 'reversed'
-                      if (canDirectEdit && onEditTransaction) onEditTransaction(tx.id)
-                      else onNavigate('transactions')
+                      setOpFeedback('')
+                      setOpError('')
+                      setConfirmDeleteTx(false)
+                      setSelectedTx(tx)
                     }}
                   >
                     <span className={`fintech-recent-dir ${incoming ? 'in' : 'out'}`}>
@@ -541,6 +561,168 @@ export function DashboardPage({
           )}
         </div>
       </section>
+
+      <Modal
+        open={Boolean(selectedTx)}
+        onClose={() => {
+          if (opBusy) return
+          setSelectedTx(null)
+          setConfirmDeleteTx(false)
+        }}
+        title={selectedTx ? `تفاصيل العملية · ${txKindLabels[selectedTx.kind]}` : 'تفاصيل العملية'}
+      >
+        {selectedTx && (() => {
+          const txDelta = transactionDelta(selectedTx.kind, selectedTx.amount, selectedTx.direction)
+          const txCur = transactionCurrency(data, selectedTx)
+          const txAccName = data.accounts.find((a) => a.id === (selectedTx.accountId ?? data.accounts[0]?.id))?.name ?? 'الحساب الرئيسي'
+          const canModify = canEditOrDeleteOperation(data, selectedTx)
+          const linkHint = operationLinkedHint(selectedTx)
+          return (
+            <div className="op-detail-card">
+              <div className="op-detail-hero">
+                <span className={`kind-chip ${txDelta > 0 ? 'kind-in' : txDelta < 0 ? 'kind-out' : ''}`}>
+                  {txKindLabels[selectedTx.kind]}
+                </span>
+                <strong className={`op-detail-amount ${txDelta > 0 ? 'is-in' : txDelta < 0 ? 'is-out' : ''}`} dir="ltr">
+                  {txDelta > 0 ? '+' : txDelta < 0 ? '−' : ''}
+                  {formatMoney(selectedTx.amount, txCur, data.settings.numberFormat)}
+                </strong>
+                {selectedTx.description && <strong>{selectedTx.description}</strong>}
+              </div>
+
+              <div className="op-detail-meta">
+                <div>
+                  <small>الحساب</small>
+                  <strong>{txAccName}</strong>
+                </div>
+                <div>
+                  <small>التاريخ</small>
+                  <strong>
+                    {formatDate(
+                      `${selectedTx.date}T${selectedTx.time ?? '12:00'}`,
+                      { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' },
+                      data.settings.dateFormat,
+                    )}
+                  </strong>
+                </div>
+                {selectedTx.personName && (
+                  <div>
+                    <small>الشخص / الطرف</small>
+                    <strong>{selectedTx.personName}</strong>
+                  </div>
+                )}
+                <div>
+                  <small>طريقة الدفع</small>
+                  <strong>{selectedTx.method === 'cash' ? 'نقداً' : selectedTx.method === 'transfer' ? 'تحويل' : 'آجل'}</strong>
+                </div>
+              </div>
+
+              {selectedTx.note && <div className="op-detail-note">{selectedTx.note}</div>}
+              {linkHint && <span className="tx-link-hint">{linkHint}</span>}
+              {opFeedback && (
+                <div className="batch-success-banner" role="status">
+                  <CheckCircle2 size={16} />
+                  <span>{opFeedback}</span>
+                </div>
+              )}
+              {opError && <div className="form-error" role="alert">{opError}</div>}
+
+              {confirmDeleteTx ? (
+                <div className="duplicate-warning" role="alert">
+                  <strong>تأكيد حذف العملية</strong>
+                  <span>سيُحذف هذا السجل نهائياً ويُحدّث رصيد الحساب.</span>
+                  <div>
+                    <Button variant="outline" disabled={opBusy} onClick={() => setConfirmDeleteTx(false)}>إلغاء</Button>
+                    <Button
+                      variant="danger"
+                      disabled={opBusy}
+                      onClick={() => {
+                        if (!onDeleteTransaction) return
+                        setOpBusy(true)
+                        setOpError('')
+                        void onDeleteTransaction(selectedTx.id)
+                          .then(() => {
+                            setSelectedTx(null)
+                            setConfirmDeleteTx(false)
+                          })
+                          .catch((err) => setOpError(err instanceof Error ? err.message : 'تعذر حذف العملية.'))
+                          .finally(() => setOpBusy(false))
+                      }}
+                    >
+                      {opBusy ? 'جارٍ الحذف...' : 'حذف نهائي'}
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="op-detail-actions-grid">
+                  {canModify && onEditTransaction && (
+                    <button
+                      type="button"
+                      className="op-detail-action-btn is-primary"
+                      disabled={opBusy}
+                      onClick={() => {
+                        const id = selectedTx.id
+                        setSelectedTx(null)
+                        onEditTransaction(id)
+                      }}
+                    >
+                      <Pencil size={16} /> تعديل
+                    </button>
+                  )}
+                  {canModify && onDeleteTransaction && (
+                    <button
+                      type="button"
+                      className="op-detail-action-btn is-danger"
+                      disabled={opBusy}
+                      onClick={() => setConfirmDeleteTx(true)}
+                    >
+                      <Trash2 size={16} /> حذف
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="op-detail-action-btn"
+                    disabled={opBusy}
+                    onClick={() => {
+                      setOpBusy(true)
+                      setOpError('')
+                      setOpFeedback('')
+                      void shareOperation(data, selectedTx)
+                        .then((res) => {
+                          if (res === 'copied') setOpFeedback('تم نسخ تفاصيل العملية للمشاركة.')
+                          else if (res === 'shared') setOpFeedback('تمت مشاركة تفاصيل العملية.')
+                        })
+                        .catch((err) => setOpError(err instanceof Error ? err.message : 'تعذرت المشاركة.'))
+                        .finally(() => setOpBusy(false))
+                    }}
+                  >
+                    <Share2 size={16} /> مشاركة
+                  </button>
+                  <button
+                    type="button"
+                    className="op-detail-action-btn"
+                    disabled={opBusy}
+                    onClick={() => {
+                      setOpBusy(true)
+                      setOpError('')
+                      setOpFeedback('')
+                      void exportOperationPdf(data, selectedTx, { accent: appTheme === 'navy' ? 'blue' : 'rose' })
+                        .then((res) => {
+                          if (res === 'downloaded') setOpFeedback('تم حفظ إيصال PDF للعملية.')
+                          else if (res === 'shared') setOpFeedback('تمت مشاركة ملف PDF.')
+                        })
+                        .catch((err) => setOpError(err instanceof Error ? err.message : 'تعذر تصدير PDF.'))
+                        .finally(() => setOpBusy(false))
+                    }}
+                  >
+                    <FileText size={16} /> طباعة PDF
+                  </button>
+                </div>
+              )}
+            </div>
+          )
+        })()}
+      </Modal>
     </div>
   )
 }

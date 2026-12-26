@@ -10,6 +10,7 @@ import {
   Moon,
   Phone,
   Settings2,
+  ShieldCheck,
   Sun,
   X,
 } from 'lucide-react'
@@ -170,6 +171,10 @@ export function ProfilePage({
   ]
 
   const devWaMsg = `مرحباً ${DEVELOPER_NAME}، أتواصل معك بخصوص تطبيق سند`
+  const totalRecords = data.transactions.length + data.debts.length + data.invoices.length
+  const lastBackupMs = data.settings.lastBackupAt ? Date.parse(data.settings.lastBackupAt) : 0
+  const daysSinceBackup = lastBackupMs > 0 ? Math.floor((Date.now() - lastBackupMs) / 86_400_000) : null
+  const needsBackupReminder = totalRecords > 0 && (daysSinceBackup === null || daysSinceBackup >= 7)
 
   return (
     <div className={`profile-v3-page is-theme-${activeAppTheme}`}>
@@ -244,6 +249,26 @@ export function ProfilePage({
 
       {/* Stacked rounded pill menu cards matching attached Profile screenshots */}
       <div className="profile-v3-body">
+        {needsBackupReminder && (
+          <button
+            type="button"
+            className="profile-backup-tip"
+            onClick={() => (onOpenSettingsTab ? onOpenSettingsTab('backup') : onNavigate('settings'))}
+          >
+            <span className="profile-backup-tip-icon" aria-hidden="true">
+              <ShieldCheck size={20} />
+            </span>
+            <span className="profile-backup-tip-copy">
+              <strong>تذكير بالنسخ الاحتياطي المحلي</strong>
+              <small>
+                {daysSinceBackup === null
+                  ? 'بياناتك محفوظة محلياً فقط — أنشئ أول نسخة مشفّرة لحمايتها.'
+                  : `مرّ ${daysSinceBackup} يوم منذ آخر نسخة احتياطية — احفظ نسخة جديدة الآن.`}
+              </small>
+            </span>
+            <ChevronLeft size={18} className="profile-v3-pill-chevron" aria-hidden="true" />
+          </button>
+        )}
         <div className="profile-v3-pills" role="list">
           {menuRows.map((row) => (
             <button

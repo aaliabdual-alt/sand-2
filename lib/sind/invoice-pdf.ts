@@ -292,7 +292,7 @@ export async function renderInvoicePdf(
   const amountWords = amountToArabicWords(totals.total, currency)
 
   const [logoImg, stampImg] = await Promise.all([
-    loadImageSafe(data.settings.organizationLogo || '/assets/aistudio/1798221313748_bea80055.png'),
+    loadImageSafe(data.settings.organizationLogo || '/assets/optimized/sanad-logo-navy-wide.webp'),
     loadImageSafe(data.settings.organizationStamp),
   ])
 
@@ -360,25 +360,39 @@ export async function renderInvoicePdf(
     ctx.stroke()
     ctx.restore()
 
-    // Organization emblem / logo on the right
-    const boxSize = compact ? 66 : 84
-    const logoX = PAGE_W - MARGIN - 28 - boxSize
-    const logoY = bannerY + (bannerH - boxSize) / 2
-    ctx.fillStyle = 'rgba(255,255,255,0.16)'
-    drawRoundedRect(ctx, logoX, logoY, boxSize, boxSize, 18)
+    // Organization emblem / logo on the right inside a crisp white rounded badge
+    const isCustomLogo = Boolean(data.settings.organizationLogo)
+    const boxH = compact ? 58 : 76
+    const boxW = isCustomLogo ? boxH : compact ? 96 : 128
+    const logoX = PAGE_W - MARGIN - 28 - boxW
+    const logoY = bannerY + (bannerH - boxH) / 2
+    ctx.fillStyle = '#ffffff'
+    drawRoundedRect(ctx, logoX, logoY, boxW, boxH, 15)
     ctx.fill()
     if (logoImg) {
+      const padX = isCustomLogo ? 6 : 10
+      const padY = isCustomLogo ? 6 : 8
+      const innerW = boxW - padX * 2
+      const innerH = boxH - padY * 2
+      const natW = logoImg.naturalWidth || innerW
+      const natH = logoImg.naturalHeight || innerH
+      // Contain-fit preserving exact aspect ratio with no distortion or clipping
+      const scale = Math.min(innerW / natW, innerH / natH)
+      const drawW = natW * scale
+      const drawH = natH * scale
+      const drawX = logoX + (boxW - drawW) / 2
+      const drawY = logoY + (boxH - drawH) / 2
       ctx.save()
-      drawRoundedRect(ctx, logoX + 4, logoY + 4, boxSize - 8, boxSize - 8, 14)
+      drawRoundedRect(ctx, logoX + 2, logoY + 2, boxW - 4, boxH - 4, 13)
       ctx.clip()
-      ctx.drawImage(logoImg, logoX + 4, logoY + 4, boxSize - 8, boxSize - 8)
+      ctx.drawImage(logoImg, drawX, drawY, drawW, drawH)
       ctx.restore()
     } else {
-      ctx.fillStyle = '#ffffff'
-      ctx.font = `800 ${compact ? 34 : 42}px ${fontStack}`
+      ctx.fillStyle = palette.dark
+      ctx.font = `800 ${compact ? 30 : 38}px ${fontStack}`
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
-      ctx.fillText('س', logoX + boxSize / 2, logoY + boxSize / 2 + 2)
+      ctx.fillText('سند', logoX + boxW / 2, logoY + boxH / 2 + 2)
     }
 
     // Organization Title & Subline
@@ -387,11 +401,11 @@ export async function renderInvoicePdf(
     ctx.textBaseline = 'middle'
     ctx.fillStyle = '#ffffff'
     ctx.font = `800 ${compact ? 26 : 33}px ${fontStack}`
-    ctx.fillText(truncateToWidth(ctx, orgName, CONTENT_W - 430), textRightX, bannerY + (compact ? 42 : 58))
+    ctx.fillText(truncateToWidth(ctx, orgName, CONTENT_W - (boxW + 390)), textRightX, bannerY + (compact ? 42 : 58))
 
     ctx.fillStyle = 'rgba(255,255,255,0.86)'
     ctx.font = `600 ${compact ? 17 : 19}px ${fontStack}`
-    ctx.fillText(truncateToWidth(ctx, orgSubline, CONTENT_W - 430), textRightX, bannerY + (compact ? 78 : 104))
+    ctx.fillText(truncateToWidth(ctx, orgSubline, CONTENT_W - (boxW + 390)), textRightX, bannerY + (compact ? 78 : 104))
 
     // Left: Document Title & Status Pill
     ctx.textAlign = 'left'
@@ -830,7 +844,7 @@ export async function renderOperationsPdf(
   const hasOpening = typeof options.openingBalance === 'number' && options.openingBalance !== 0
 
   const [logoImg, stampImg] = await Promise.all([
-    loadImageSafe(data.settings.organizationLogo || '/assets/aistudio/1798221313748_bea80055.png'),
+    loadImageSafe(data.settings.organizationLogo || '/assets/optimized/sanad-logo-navy-wide.webp'),
     loadImageSafe(data.settings.organizationStamp),
   ])
 
@@ -871,25 +885,38 @@ export async function renderOperationsPdf(
     ctx.stroke()
     ctx.restore()
 
-    // App Logo box on right
-    const boxSize = compact ? 62 : 84
-    const logoX = PAGE_W - MARGIN - 26 - boxSize
-    const logoY = bannerY + (bannerH - boxSize) / 2
-    ctx.fillStyle = 'rgba(255,255,255,0.18)'
-    drawRoundedRect(ctx, logoX, logoY, boxSize, boxSize, 18)
+    // App Logo box on right inside a crisp white rounded badge
+    const isCustomLogo = Boolean(data.settings.organizationLogo)
+    const boxH = compact ? 56 : 76
+    const boxW = isCustomLogo ? boxH : compact ? 92 : 126
+    const logoX = PAGE_W - MARGIN - 26 - boxW
+    const logoY = bannerY + (bannerH - boxH) / 2
+    ctx.fillStyle = '#ffffff'
+    drawRoundedRect(ctx, logoX, logoY, boxW, boxH, 15)
     ctx.fill()
     if (logoImg) {
+      const padX = isCustomLogo ? 6 : 10
+      const padY = isCustomLogo ? 6 : 8
+      const innerW = boxW - padX * 2
+      const innerH = boxH - padY * 2
+      const natW = logoImg.naturalWidth || innerW
+      const natH = logoImg.naturalHeight || innerH
+      const scale = Math.min(innerW / natW, innerH / natH)
+      const drawW = natW * scale
+      const drawH = natH * scale
+      const drawX = logoX + (boxW - drawW) / 2
+      const drawY = logoY + (boxH - drawH) / 2
       ctx.save()
-      drawRoundedRect(ctx, logoX + 4, logoY + 4, boxSize - 8, boxSize - 8, 14)
+      drawRoundedRect(ctx, logoX + 2, logoY + 2, boxW - 4, boxH - 4, 13)
       ctx.clip()
-      ctx.drawImage(logoImg, logoX + 4, logoY + 4, boxSize - 8, boxSize - 8)
+      ctx.drawImage(logoImg, drawX, drawY, drawW, drawH)
       ctx.restore()
     } else {
-      ctx.fillStyle = '#ffffff'
-      ctx.font = `800 ${compact ? 32 : 42}px ${fontStack}`
+      ctx.fillStyle = palette.dark
+      ctx.font = `800 ${compact ? 28 : 38}px ${fontStack}`
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
-      ctx.fillText('س', logoX + boxSize / 2, logoY + boxSize / 2 + 2)
+      ctx.fillText('سند', logoX + boxW / 2, logoY + boxH / 2 + 2)
     }
 
     // Right: App Name + Owner/Org Subline
@@ -902,7 +929,7 @@ export async function renderOperationsPdf(
 
     ctx.fillStyle = 'rgba(255,255,255,0.88)'
     ctx.font = `600 ${compact ? 16 : 19}px ${fontStack}`
-    ctx.fillText(truncateToWidth(ctx, orgSubline, CONTENT_W - 460), textRightX, bannerY + (compact ? 72 : 100))
+    ctx.fillText(truncateToWidth(ctx, orgSubline, CONTENT_W - (boxW + 410)), textRightX, bannerY + (compact ? 72 : 100))
 
     // Left: Report Title + Ref badge
     ctx.textAlign = 'left'

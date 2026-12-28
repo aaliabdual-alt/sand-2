@@ -6617,8 +6617,17 @@ input[type="date"], input[type="time"] { direction: ltr; text-align: right; }
   display: flex;
   flex-direction: column;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   min-height: 100%;
   padding-bottom: 108px;
+  overflow-x: clip;
+}
+.business-v3-page {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: clip;
 }
 .profile-v3-hero {
   position: relative;
@@ -6630,6 +6639,14 @@ input[type="date"], input[type="time"] { direction: ltr; text-align: right; }
   background: linear-gradient(135deg, #ee1c3f 0%, #dc0a32 50%, #a90624 100%);
   box-shadow: 0 8px 22px rgba(171, 5, 36, .18);
 }
+.business-v3-page .profile-v3-hero {
+  margin: 0;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  border-radius: 0 0 28px 28px;
+  padding: 18px 16px 24px;
+}
 .profile-v3-page.is-theme-navy .profile-v3-hero {
   background: linear-gradient(135deg, #173f94 0%, #0a1f4c 54%, #05112c 100%);
   box-shadow: 0 8px 22px rgba(4, 14, 39, .26);
@@ -6639,6 +6656,10 @@ input[type="date"], input[type="time"] { direction: ltr; text-align: right; }
     margin: 0;
     border-radius: 26px;
     padding: 22px 24px 32px;
+  }
+  .business-v3-page .profile-v3-hero {
+    border-radius: 0 0 28px 28px;
+    padding: 22px 28px 26px;
   }
 }
 .profile-v3-hero-pattern {

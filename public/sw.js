@@ -1,6 +1,16 @@
 /* سند: service worker for offline-first app shell. */
 const CACHE_PREFIX = 'sind-';
-const CACHE_NAME = 'sind-shell-v26';
+const CACHE_NAME = 'sind-shell-v27';
+const DEV_HOST_PATTERN = /^(?:localhost|127\.0\.0\.1|ais-dev-)/i;
+
+function isValidAssetResponse(pathname, response) {
+  if (!response || !response.ok) return false;
+  const contentType = (response.headers.get('content-type') || '').toLowerCase();
+  if (/\.js$/i.test(pathname)) return !contentType.includes('text/html');
+  if (/\.css$/i.test(pathname)) return !contentType.includes('text/html');
+  if (/\.json$/i.test(pathname) || pathname === '/manifest.webmanifest') return !contentType.includes('text/html');
+  return true;
+}
 const APP_SHELL = [
   '/',
   '/manifest.webmanifest',
@@ -61,7 +71,8 @@ async function precacheAppShell() {
   await Promise.all([...assets].map(async (asset) => {
     try {
       const assetResponse = await fetch(asset, { cache: 'reload' });
-      if (assetResponse.ok) await cache.put(asset, assetResponse);
+      const assetPath = new URL(asset, self.location.origin).pathname;
+      if (isValidAssetResponse(assetPath, assetResponse)) await cache.put(asset, assetResponse);
     } catch {
       // An optional icon or asset must not prevent the app from being installed.
     }
@@ -94,6 +105,7 @@ self.addEventListener('fetch', (event) => {
 
   // Authentication and other API responses must always be fetched live.
   if (url.pathname.startsWith('/api/')) return;
+  if (DEV_HOST_PATTERN.test(self.location.hostname)) return;
 
   if (request.mode === 'navigate') {
     event.respondWith((async () => {
@@ -119,10 +131,14 @@ self.addEventListener('fetch', (event) => {
       /\.(?:png|svg|ico|webp|woff2?|css|js|json)$/i.test(url.pathname)) {
     event.respondWith((async () => {
       const cached = await caches.match(request);
-      if (cached) return cached;
+      if (isValidAssetResponse(url.pathname, cached)) return cached;
+      if (cached) {
+        const cache = await caches.open(CACHE_NAME);
+        await cache.delete(request);
+      }
       try {
         const response = await fetch(request);
-        if (response.ok) {
+        if (isValidAssetResponse(url.pathname, response)) {
           const cache = await caches.open(CACHE_NAME);
           await cache.put(request, response.clone());
         }

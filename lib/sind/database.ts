@@ -2,7 +2,7 @@ import type { AccountRecord, EncryptedVaultRecord } from './types'
 import { bytesToBase64, randomBytes, base64ToBytes } from './crypto'
 
 const DATABASE_NAME = 'sind-local-vault'
-const DATABASE_VERSION = 2
+const DATABASE_VERSION = 3
 const FALLBACK_STORAGE_KEY = 'sind-fallback-store-v1'
 
 let databasePromise: Promise<IDBDatabase> | undefined
@@ -11,12 +11,14 @@ let useFallbackStore = false
 interface FallbackStoreState {
   accounts: Record<string, AccountRecord>
   vaults: Record<string, EncryptedVaultRecord>
+  businessVaults: Record<string, EncryptedVaultRecord>
   meta: Record<string, string>
 }
 
 const memoryStore: FallbackStoreState = {
   accounts: {},
   vaults: {},
+  businessVaults: {},
   meta: {},
 }
 let memoryRememberedSession: RememberedSessionRecord | undefined
@@ -30,6 +32,7 @@ function readFallbackState(): FallbackStoreState {
         return {
           accounts: parsed.accounts ?? {},
           vaults: parsed.vaults ?? {},
+          businessVaults: parsed.businessVaults ?? {},
           meta: parsed.meta ?? {},
         }
       }
@@ -43,6 +46,7 @@ function readFallbackState(): FallbackStoreState {
 function writeFallbackState(state: FallbackStoreState) {
   memoryStore.accounts = state.accounts
   memoryStore.vaults = state.vaults
+  memoryStore.businessVaults = state.businessVaults
   memoryStore.meta = state.meta
   if (typeof localStorage !== 'undefined') {
     try {
@@ -95,6 +99,9 @@ function openDatabase() {
           database.createObjectStore('meta', { keyPath: 'id' })
         }
         if (previousVersion < 2) database.createObjectStore('syncLinks', { keyPath: 'accountId' })
+        if (previousVersion < 3 && !database.objectStoreNames.contains('businessVaults')) {
+          database.createObjectStore('businessVaults', { keyPath: 'accountId' })
+        }
       }
       request.onsuccess = () => {
         clearTimeout(timer)
@@ -273,6 +280,79 @@ export async function updateAccountAndVault(account: AccountRecord, vault: Encry
     const state = readFallbackState()
     state.accounts[account.id] = account
     state.vaults[vault.accountId] = vault
+    writeFallbackState(state)
+  }
+}
+
+export async function listLocalAccounts(): Promise<AccountRecord[]> {
+  try {
+    const database = await openDatabase()
+    const transaction = database.transaction('accounts', 'readonly')
+    const results = await requestValue<AccountRecord[]>(transaction.objectStore('accounts').getAll())
+    await transactionComplete(transaction)
+    return results.sort((a, b) => (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt))
+  } catch {
+    const state = readFallbackState()
+    return Object.values(state.accounts).sort((a, b) => (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt))
+  }
+}
+
+export async function readEncryptedBusinessVault(accountId: string) {
+  try {
+    const database = await openDatabase()
+    const transaction = database.transaction('businessVaults', 'readonly')
+    const result = await requestValue<EncryptedVaultRecord | undefined>(transaction.objectStore('businessVaults').get(accountId))
+    await transactionComplete(transaction)
+    return result
+  } catch {
+    const state = readFallbackState()
+    return state.businessVaults[accountId]
+  }
+}
+
+export async function createBusinessAccountRecords(account: AccountRecord, vault: EncryptedVaultRecord) {
+  try {
+    const database = await openDatabase()
+    const transaction = database.transaction(['accounts', 'businessVaults'], 'readwrite')
+    transaction.objectStore('accounts').add(account)
+    transaction.objectStore('businessVaults').put(vault)
+    await transactionComplete(transaction)
+  } catch (caught) {
+    if (isQuotaError(caught)) throw new Error(QUOTA_EXCEEDED_MESSAGE)
+    const state = readFallbackState()
+    if (state.accounts[account.id]) throw new Error('هذا الحساب موجود بالفعل.')
+    state.accounts[account.id] = account
+    state.businessVaults[vault.accountId] = vault
+    writeFallbackState(state)
+  }
+}
+
+export async function writeBusinessVault(vault: EncryptedVaultRecord) {
+  try {
+    const database = await openDatabase()
+    const transaction = database.transaction('businessVaults', 'readwrite')
+    transaction.objectStore('businessVaults').put(vault)
+    await transactionComplete(transaction)
+  } catch (caught) {
+    if (isQuotaError(caught)) throw new Error(QUOTA_EXCEEDED_MESSAGE)
+    const state = readFallbackState()
+    state.businessVaults[vault.accountId] = vault
+    writeFallbackState(state)
+  }
+}
+
+export async function updateBusinessAccountAndVault(account: AccountRecord, vault: EncryptedVaultRecord) {
+  try {
+    const database = await openDatabase()
+    const transaction = database.transaction(['accounts', 'businessVaults'], 'readwrite')
+    transaction.objectStore('accounts').put(account)
+    transaction.objectStore('businessVaults').put(vault)
+    await transactionComplete(transaction)
+  } catch (caught) {
+    if (isQuotaError(caught)) throw new Error(QUOTA_EXCEEDED_MESSAGE)
+    const state = readFallbackState()
+    state.accounts[account.id] = account
+    state.businessVaults[vault.accountId] = vault
     writeFallbackState(state)
   }
 }

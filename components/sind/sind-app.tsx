@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowDownLeft, ArrowLeft, ArrowLeftRight, ArrowUpRight, BookmarkPlus,
-  CircleDollarSign, FileText, Layers, Search, ShieldCheck, StickyNote, UsersRound,
+  CircleDollarSign, FileText, Layers, Mic, Search, ShieldCheck, StickyNote, UsersRound,
   WalletCards, WifiOff, X,
 } from 'lucide-react'
 import {
@@ -27,7 +27,17 @@ import {
 } from '@/lib/sind/types'
 import { clearRememberedSession } from '@/lib/sind/database'
 import { dispatchLocalNotification, playGentleReminderChime } from '@/lib/sind/phone'
+import {
+  isBusinessSession,
+  restoreAnyRememberedSession,
+  type AnyAccountSession,
+} from '@/lib/sind/business-accounts'
+import type { BusinessAccountSession } from '@/lib/sind/business-types'
 import { AuthScreen } from './auth-screen'
+import { AccountSwitcherModal } from './account-switcher-modal'
+import { BusinessApp } from './business/business-app'
+import { BusinessWizard } from './business/business-wizard'
+import { VoiceEntryModal, type ConfirmedVoiceEntryPayload } from './voice-entry-modal'
 import type { TransactionPresetKind } from './view-types'
 import { ErrorBoundary } from './error-boundary'
 import { PinLockScreen } from './pin-lock-screen'
@@ -79,6 +89,9 @@ function appendActivity(
 
 export function SindApp() {
   const [session, setSession] = useState<AccountSession | null>(null)
+  const [businessSession, setBusinessSession] = useState<BusinessAccountSession | null>(null)
+  const [accountSwitcherOpen, setAccountSwitcherOpen] = useState(false)
+  const [businessWizardOpen, setBusinessWizardOpen] = useState(false)
   const sessionRef = useRef<AccountSession | null>(null)
   const [restoringSession, setRestoringSession] = useState(true)
   const [pinLocked, setPinLocked] = useState(false)
@@ -96,6 +109,7 @@ export function SindApp() {
   const [advMaxAmount, setAdvMaxAmount] = useState('')
   const [advSortOrder, setAdvSortOrder] = useState<'desc' | 'asc'>('desc')
   const [quickMenuOpen, setQuickMenuOpen] = useState(false)
+  const [voiceModalOpen, setVoiceModalOpen] = useState(false)
   const [createRequest, setCreateRequest] = useState<{ kind: QuickCreateKind; id: number } | null>(null)
   const createRequestCounter = useRef(0)
   const [accountEditRequest, setAccountEditRequest] = useState<{ accountId: string; id: number } | null>(null)
@@ -216,6 +230,11 @@ export function SindApp() {
       void navigator.serviceWorker.getRegistrations()
         .then((registrations) => Promise.all(registrations.map((registration) => registration.unregister())))
         .catch(() => undefined)
+      if ('caches' in window) {
+        void window.caches.keys()
+          .then((keys) => Promise.all(keys.filter((key) => key.startsWith('sind-')).map((key) => window.caches.delete(key))))
+          .catch(() => undefined)
+      }
     }
     const handleInstallPrompt = (event: Event) => {
       event.preventDefault()
@@ -354,13 +373,28 @@ export function SindApp() {
     return () => window.clearInterval(timer)
   }, [session?.accountId, session?.data.reminders, session?.data.settings.remindersEnabled, commitData])
 
-  async function authenticate(nextSession: AccountSession) {
+  async function authenticate(nextSession: AnyAccountSession) {
     let rememberFailed = false
     try {
       await rememberAccountSession(nextSession)
     } catch {
       rememberFailed = true
     }
+    setAccountSwitcherOpen(false)
+    setBusinessWizardOpen(false)
+    if (isBusinessSession(nextSession)) {
+      sessionRef.current = null
+      setSession(null)
+      setBusinessSession(nextSession)
+      setPinLocked(false)
+      setSearchQuery('')
+      setSelectedResult(null)
+      setView('home')
+      setToast(rememberFailed ? 'تم فتح النشاط التجاري، لكن تعذر حفظ الجلسة على هذا الجهاز.' : '')
+      queueRef.current = Promise.resolve()
+      return
+    }
+    setBusinessSession(null)
     sessionRef.current = nextSession
     setSession(nextSession)
     setPinLocked(false)
@@ -380,6 +414,9 @@ export function SindApp() {
     }
     sessionRef.current = null
     setSession(null)
+    setBusinessSession(null)
+    setAccountSwitcherOpen(false)
+    setBusinessWizardOpen(false)
     setPinLocked(false)
     setSearchQuery('')
     setSelectedResult(null)
@@ -395,7 +432,7 @@ export function SindApp() {
     }, 1500)
 
     void Promise.race([
-      restoreRememberedSession(),
+      restoreAnyRememberedSession(),
       new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 1450)),
     ])
       .then(async (remembered) => {
@@ -1220,14 +1257,34 @@ export function SindApp() {
     })
   }, [session, advancedSearchOpen, advQuery, advType, advAccountId, advDateFrom, advDateTo, advMinAmount, advMaxAmount, advSortOrder])
 
-  if (!session && restoringSession) {
+  if (!session && !businessSession && restoringSession) {
     return (
       <main className="auth-restoring auth-restoring-minimal" dir="rtl" aria-live="polite" aria-label="جارٍ التحميل">
         <span className="startup-spinner" aria-hidden="true" />
       </main>
     )
   }
+  if (businessSession) {
+    return (
+      <BusinessApp
+        key={businessSession.accountId}
+        initialSession={businessSession}
+        onSwitchSession={authenticate}
+        onLock={lockAccount}
+      />
+    )
+  }
   if (!session) return <AuthScreen onAuthenticated={authenticate} />
+  if (businessWizardOpen) {
+    return (
+      <BusinessWizard
+        theme={session.data.settings.theme}
+        accentTheme={normalizeAppTheme(session.data.settings.accentTheme)}
+        onCancel={() => setBusinessWizardOpen(false)}
+        onCreated={authenticate}
+      />
+    )
+  }
   if (pinLocked) {
     return (
       <PinLockScreen
@@ -1274,6 +1331,7 @@ export function SindApp() {
         overdueCount={overdueCount}
         onNavigate={(nextView) => { setView(nextView); setSearchQuery('') }}
         onLock={lockAccount}
+        onOpenAccountSwitcher={() => setAccountSwitcherOpen(true)}
         collapsed={sidebarCollapsed}
         onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
       />
@@ -1291,6 +1349,7 @@ export function SindApp() {
           onQueryChange={setSearchQuery}
           onOpenAdvancedSearch={() => setAdvancedSearchOpen(true)}
           onOpenAssistant={() => setView('assistant')}
+          onOpenVoice={() => setVoiceModalOpen(true)}
           onThemeToggle={() => void commitData((draft) => { const next = draft.settings.theme === 'dark' ? 'light' : 'dark'; draft.settings.theme = next; draft.settings.themePreference = next }).catch((error) => setToast(error instanceof Error ? error.message : 'تعذر تغيير المظهر.'))}
           onCreate={() => setQuickMenuOpen(true)}
           onNotificationClick={() => setView('reminders')}
@@ -1394,6 +1453,7 @@ export function SindApp() {
               onNavigate={(nextView) => navigateTo(nextView)}
               onOpenSettingsTab={(tab) => { setSettingsTab(tab); navigateTo('settings') }}
               onOpenThemePicker={() => setThemePickerOpen(true)}
+              onOpenAccountSwitcher={() => setAccountSwitcherOpen(true)}
               onLock={() => void lockAccount()}
               onNotify={setToast}
             />
@@ -1590,6 +1650,7 @@ export function SindApp() {
 
       <Modal open={quickMenuOpen} onClose={() => setQuickMenuOpen(false)} title="إضافة جديدة">
         <div className="quick-create-grid">
+          <QuickCreateOption icon={<Mic size={19} />} title="التسجيل بالصوت (بدون نت)" description="تكلّم بالعربية وسيسجّل سند العملية أو الدين محلياً." onClick={() => { setQuickMenuOpen(false); setVoiceModalOpen(true) }} />
           <QuickCreateOption icon={<Layers size={19} />} title="تسجيل متعدد وجرد" description="سجّل عدة مصاريف أو ديون بتواريخ مختلفة دفعة واحدة." onClick={() => openQuickCreate('batch')} />
           <QuickCreateOption icon={<ArrowDownLeft size={19} />} title="حركة مالية" description="سجّل إيراداً أو مصروفاً." onClick={() => openQuickCreate('transaction')} />
           <QuickCreateOption icon={<CircleDollarSign size={19} />} title="دين جديد" description="سجّل ديناً لك أو عليك." onClick={() => openQuickCreate('debt')} />
@@ -1712,6 +1773,54 @@ export function SindApp() {
         appTheme={activeAppTheme}
         onClose={() => setThemePickerOpen(false)}
         onApply={applyAppAppearance}
+      />
+      <AccountSwitcherModal
+        open={accountSwitcherOpen}
+        currentAccountId={session.accountId}
+        currentAccountType="personal"
+        onClose={() => setAccountSwitcherOpen(false)}
+        onSwitchAuthenticated={authenticate}
+        onLaunchBusinessWizard={() => setBusinessWizardOpen(true)}
+        onLockCurrent={lockAccount}
+      />
+      <VoiceEntryModal
+        open={voiceModalOpen}
+        mode="personal"
+        defaultCurrency={session.data.settings.defaultCurrency}
+        defaultAccountId={session.data.accounts.find((a) => !a.archived)?.id ?? ''}
+        accounts={session.data.accounts
+          .filter((a) => !a.archived)
+          .map((a) => ({
+            id: a.id,
+            label: `${a.name} (${a.currency || session.data.settings.defaultCurrency})`,
+            currency: a.currency || session.data.settings.defaultCurrency,
+          }))}
+        onClose={() => setVoiceModalOpen(false)}
+        onConfirm={async (payload: ConfirmedVoiceEntryPayload) => {
+          const entryType: BatchEntryInput['entryType'] =
+            payload.intent === 'income'
+              ? 'income'
+              : payload.intent === 'debt-receivable'
+                ? 'debt-receivable'
+                : payload.intent === 'debt-payable'
+                  ? 'debt-payable'
+                  : 'expense'
+          await commitData((draft) => {
+            applyBatchEntries(draft, [{
+              entryType,
+              accountId: payload.accountOrCashboxId,
+              currency: payload.currency,
+              amount: payload.amount,
+              date: payload.date,
+              time: new Date().toTimeString().slice(0, 5),
+              category: payload.category,
+              description: payload.note,
+              method: entryType === 'debt-receivable' || entryType === 'debt-payable' ? 'credit' : 'cash',
+              personName: payload.partyName || undefined,
+            }])
+          })
+          setToast(`تم تسجيل «${payload.category}» (${formatMoney(payload.amount, payload.currency, session.data.settings.numberFormat)}) بنجاح.`)
+        }}
       />
       <Toast message={toast} onClose={clearToast} />
     </div>

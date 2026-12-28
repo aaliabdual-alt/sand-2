@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import {
+  ArrowLeftRight,
   Camera,
   Check,
   ChevronLeft,
@@ -42,6 +43,7 @@ export function ProfilePage({
   onNavigate,
   onOpenSettingsTab,
   onOpenThemePicker,
+  onOpenAccountSwitcher,
   onLock,
   onNotify,
 }: {
@@ -50,6 +52,7 @@ export function ProfilePage({
   onNavigate: (view: ViewId) => void
   onOpenSettingsTab?: (tab: SettingsTab) => void
   onOpenThemePicker?: () => void
+  onOpenAccountSwitcher?: () => void
   onLock: () => void
   onNotify?: (message: string) => void
 }) {
@@ -162,6 +165,16 @@ export function ProfilePage({
       icon: <DuoBackup size={24} />,
       onClick: () => (onOpenSettingsTab ? onOpenSettingsTab('backup') : onNavigate('settings')),
     },
+    ...(onOpenAccountSwitcher
+      ? [
+          {
+            id: 'account-switcher',
+            label: 'إدارة والتبديل بين الحسابات (شخصي / تجاري)',
+            icon: <ArrowLeftRight size={21} strokeWidth={1.9} className="profile-lucide-icon" />,
+            onClick: onOpenAccountSwitcher,
+          },
+        ]
+      : []),
     {
       id: 'general-settings',
       label: 'الإعدادات العامة',

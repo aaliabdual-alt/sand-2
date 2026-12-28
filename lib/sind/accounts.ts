@@ -72,6 +72,7 @@ function isBackupPayload(value: unknown): value is BackupPayload {
   if (!value || typeof value !== 'object') return false
   const payload = value as Partial<BackupPayload>
   return payload.format === 'sand-backup' && payload.version === 1 &&
+    (payload.accountType === undefined || payload.accountType === 'personal') &&
     typeof payload.username === 'string' && typeof payload.displayName === 'string' &&
     !!payload.account && typeof payload.account.id === 'string' &&
     typeof payload.account.salt === 'string' && typeof payload.account.verifierIv === 'string' &&
@@ -92,6 +93,8 @@ export async function createLocalAccount(displayName: string, username: string, 
   const account: AccountRecord = {
     id,
     usernameTag,
+    accountType: 'personal',
+    displayLabel: displayName.trim(),
     salt: bytesToBase64(salt),
     verifierIv: encryptedProof.iv,
     verifierCiphertext: encryptedProof.ciphertext,
@@ -101,7 +104,7 @@ export async function createLocalAccount(displayName: string, username: string, 
   const data = createEmptyVault(displayName.trim(), normalizedUsername)
   const encryptedData = await encryptJson(key, data)
   await createAccountRecords(account, createVaultRecord(id, encryptedData))
-  return { accountId: id, displayName: data.profile.displayName, username: normalizedUsername, key, account, data }
+  return { accountId: id, accountType: 'personal', displayName: data.profile.displayName, username: normalizedUsername, key, account, data }
 }
 
 export async function signInLocalAccount(username: string, password: string): Promise<AccountSession> {
@@ -111,6 +114,9 @@ export async function signInLocalAccount(username: string, password: string): Pr
   const usernameTag = await makeUsernameTag(normalizedUsername, installSecret)
   const account = await findAccountByUsernameTag(usernameTag)
   if (!account) throw new Error('اسم المستخدم أو كلمة المرور غير صحيح.')
+  if (account.accountType === 'business') {
+    throw new Error('هذا اسم مستخدم لحساب تجاري؛ اختر «تجاري» لتسجيل الدخول إليه.')
+  }
 
   let key: CryptoKey
   let data: VaultData
@@ -132,6 +138,7 @@ export async function signInLocalAccount(username: string, password: string): Pr
 
   return {
     accountId: account.id,
+    accountType: 'personal',
     displayName: data.profile.displayName,
     username: data.profile.username,
     key,
@@ -140,7 +147,7 @@ export async function signInLocalAccount(username: string, password: string): Pr
   }
 }
 
-export async function rememberAccountSession(session: AccountSession) {
+export async function rememberAccountSession(session: { accountId: string; key: CryptoKey }) {
   await writeRememberedSession(session.accountId, session.key)
 }
 
@@ -154,11 +161,11 @@ export async function restoreRememberedSession(): Promise<AccountSession | null>
   if (!remembered?.accountId || !remembered.key) return null
 
   try {
-    const [account, vault] = await Promise.all([
-      findAccountById(remembered.accountId),
-      readEncryptedVault(remembered.accountId),
-    ])
-    if (!account || !vault) throw new Error('missing account')
+    const account = await findAccountById(remembered.accountId)
+    if (!account) throw new Error('missing account')
+    if (account.accountType === 'business') return null
+    const vault = await readEncryptedVault(remembered.accountId)
+    if (!vault) throw new Error('missing vault')
     const storedData = await decryptJson<unknown>(remembered.key, vault.iv, vault.ciphertext)
     if (!isVaultData(storedData)) throw new Error('invalid vault')
     const data = migrateVaultData(storedData)
@@ -167,6 +174,7 @@ export async function restoreRememberedSession(): Promise<AccountSession | null>
     if (needsMigration) await persistVault(account.id, remembered.key, data)
     return {
       accountId: account.id,
+      accountType: 'personal',
       displayName: data.profile.displayName,
       username: data.profile.username,
       key: remembered.key,
@@ -216,6 +224,7 @@ export async function createBackupFile(session: AccountSession, backupPassword: 
   const payload: BackupPayload = {
     format: 'sand-backup',
     version: 1,
+    accountType: 'personal',
     createdAt: new Date().toISOString(),
     username: session.username,
     displayName: session.displayName,
@@ -245,20 +254,26 @@ export async function readBackupFile(file: File, backupPassword: string): Promis
   if (envelope.format !== BACKUP_FORMAT || envelope.version !== 1 || !envelope.salt || !envelope.iv || !envelope.ciphertext) {
     throw new Error('صيغة النسخة غير معروفة أو غير مدعومة.')
   }
+  let decryptedPayload: unknown
   try {
     const key = await deriveEncryptionKey(backupPassword, base64ToBytes(envelope.salt))
-    const payload = await decryptJson<unknown>(key, envelope.iv, envelope.ciphertext)
-    if (!isBackupPayload(payload)) throw new Error('invalid backup')
-    if (payload.integrityHash) {
-      const computedHash = await sha256Hex(JSON.stringify(payload.data))
-      if (computedHash !== payload.integrityHash) {
-        throw new Error('checksum mismatch')
-      }
-    }
-    return { ...payload, data: migrateVaultData(payload.data as PersistedVaultData) }
+    decryptedPayload = await decryptJson<unknown>(key, envelope.iv, envelope.ciphertext)
   } catch {
     throw new Error('كلمة مرور النسخة غير صحيحة أو أن الملف تالف.')
   }
+  if (decryptedPayload && typeof decryptedPayload === 'object' && (decryptedPayload as { accountType?: string }).accountType === 'business') {
+    throw new Error('هذه نسخة احتياطية لحساب تجاري؛ يُمنع استعادتها داخل حساب شخصي.')
+  }
+  if (!isBackupPayload(decryptedPayload)) {
+    throw new Error('صيغة بيانات النسخة الشخصية غير صالحة أو تالفة.')
+  }
+  if (decryptedPayload.integrityHash) {
+    const computedHash = await sha256Hex(JSON.stringify(decryptedPayload.data))
+    if (computedHash !== decryptedPayload.integrityHash) {
+      throw new Error('تعذر التحقق من سلامة ملف النسخة الاحتياطية (تعارض في البصمة).')
+    }
+  }
+  return { ...decryptedPayload, accountType: 'personal', data: migrateVaultData(decryptedPayload.data as PersistedVaultData) }
 }
 
 async function keyFromBackupPassword(password: string, payload: BackupPayload) {
@@ -284,11 +299,18 @@ export async function restoreBackupAsAccount(payload: BackupPayload, accountPass
   } catch {
     throw new Error('كلمة مرور الحساب غير صحيحة.')
   }
-  const account: AccountRecord = { ...payload.account, usernameTag, updatedAt: new Date().toISOString() }
+  const account: AccountRecord = {
+    ...payload.account,
+    accountType: 'personal',
+    displayLabel: payload.data.profile.displayName,
+    usernameTag,
+    updatedAt: new Date().toISOString(),
+  }
   const encryptedData = await encryptJson(key, payload.data)
   await createAccountRecords(account, createVaultRecord(account.id, encryptedData))
   return {
     accountId: account.id,
+    accountType: 'personal',
     displayName: payload.data.profile.displayName,
     username,
     key,
@@ -298,12 +320,15 @@ export async function restoreBackupAsAccount(payload: BackupPayload, accountPass
 }
 
 export async function restoreBackupIntoSession(payload: BackupPayload, session: AccountSession) {
+  if ((payload.accountType ?? 'personal') !== 'personal') {
+    throw new Error('لا يمكن استعادة نسخة حساب تجاري فوق حساب شخصي.')
+  }
   if (payload.account.id !== session.accountId || normalizeUsername(payload.username) !== session.username) {
     throw new Error('هذه النسخة لا تخص الحساب المفتوح حالياً.')
   }
   if (!isVaultData(payload.data)) throw new Error('بيانات النسخة غير مكتملة.')
   await persistVault(session.accountId, session.key, payload.data)
-  return { ...session, data: payload.data, displayName: payload.data.profile.displayName, username: payload.data.profile.username }
+  return { ...session, accountType: 'personal' as const, data: payload.data, displayName: payload.data.profile.displayName, username: payload.data.profile.username }
 }
 
 export function downloadBlob(blob: Blob, filename: string) {

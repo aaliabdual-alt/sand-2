@@ -2,6 +2,7 @@
 
 import {
   Activity,
+  ArrowLeftRight,
   BadgeDollarSign,
   BarChart3,
   BellRing,
@@ -16,6 +17,7 @@ import {
   List,
   LockKeyhole,
   LogOut,
+  Mic,
   Moon,
   NotebookPen,
   PanelLeftClose,
@@ -63,6 +65,7 @@ export function Sidebar({
   overdueCount,
   onNavigate,
   onLock,
+  onOpenAccountSwitcher,
   collapsed,
   onToggleCollapsed,
 }: {
@@ -72,6 +75,7 @@ export function Sidebar({
   overdueCount: number
   onNavigate: (view: ViewId) => void
   onLock: () => void
+  onOpenAccountSwitcher?: () => void
   collapsed: boolean
   onToggleCollapsed: () => void
 }) {
@@ -126,6 +130,12 @@ export function Sidebar({
           <ShieldCheck size={15} />
           {!collapsed && <span>خزنة محلية مشفّرة</span>}
         </div>
+        {onOpenAccountSwitcher && (
+          <button className="nav-item" type="button" onClick={onOpenAccountSwitcher} title={collapsed ? 'تبديل وإدارة الحسابات' : undefined}>
+            <span className="nav-item-icon"><ArrowLeftRight size={18} /></span>
+            {!collapsed && <span>تبديل الحسابات (تجاري / شخصي)</span>}
+          </button>
+        )}
         <button className="nav-item logout-item" type="button" onClick={onLock} title={collapsed ? 'قفل الحساب' : undefined}>
           <span className="nav-item-icon"><LogOut size={18} /></span>
           {!collapsed && <span>قفل الحساب</span>}
@@ -142,6 +152,7 @@ export function Topbar({
   onQueryChange,
   onOpenAdvancedSearch,
   onOpenAssistant,
+  onOpenVoice,
   onThemeToggle,
   onCreate,
   onNotificationClick,
@@ -157,6 +168,7 @@ export function Topbar({
   onQueryChange: (value: string) => void
   onOpenAdvancedSearch: () => void
   onOpenAssistant: () => void
+  onOpenVoice?: () => void
   onThemeToggle: () => void
   onCreate: () => void
   onNotificationClick: () => void
@@ -195,6 +207,17 @@ export function Topbar({
             >
               {theme === 'dark' ? <DuoSun size={21} /> : <DuoMoon size={21} />}
             </button>
+            {onOpenVoice && (
+              <button
+                type="button"
+                className="fintech-icon-square"
+                onClick={onOpenVoice}
+                aria-label="التسجيل بالصوت بدون نت"
+                title="تسجيل بالصوت"
+              >
+                <Mic size={19} />
+              </button>
+            )}
             <button
               type="button"
               className="fintech-icon-square"
@@ -240,6 +263,11 @@ export function Topbar({
           </IconButton>
         </div>
         <div className="topbar-actions">
+          {onOpenVoice && (
+            <button className="button button-secondary topbar-add" type="button" onClick={onOpenVoice} title="التسجيل بالصوت (بدون نت)">
+              <Mic size={16} /> <span>تسجيل صوتي</span>
+            </button>
+          )}
           <button className="button button-secondary topbar-add" type="button" onClick={onOpenAssistant} title="المساعد الذكي أوفلاين">
             <Bot size={16} /> <span>المساعد الذكي</span>
           </button>

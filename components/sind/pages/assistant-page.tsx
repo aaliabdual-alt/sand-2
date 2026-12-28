@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
   ArrowDownLeft, ArrowLeft, ArrowRight, ArrowUpRight, Bot, CalendarRange, Check,
   CheckCircle2, CircleDollarSign, Copy, Download, FileDown, FileText, Landmark,
-  MessageCircle, Printer, Search, SendHorizontal, ShieldAlert, ShieldCheck,
+  MessageCircle, Mic, MicOff, Printer, Search, SendHorizontal, ShieldAlert, ShieldCheck,
   Trash2, UserRound, UsersRound, WalletCards, WifiOff,
 } from 'lucide-react'
 import {
@@ -41,11 +41,13 @@ export function AssistantPage({
   const [quickTo, setQuickTo] = useState(localToday())
   const [copiedId, setCopiedId] = useState('')
   const [pdfBusyId, setPdfBusyId] = useState('')
+  const [listening, setListening] = useState(false)
   const [history, setHistory] = useState<OfflineAiResponse[]>(() => [
     runOfflineAssistantQuery(data, ''),
   ])
   const feedEndRef = useRef<HTMLDivElement>(null)
   const mountedRef = useRef(false)
+  const recRef = useRef<{ stop: () => void } | null>(null)
 
   useEffect(() => {
     if (!mountedRef.current) {
@@ -73,6 +75,53 @@ export function AssistantPage({
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     submitQueryText(query)
+  }
+
+  function toggleVoiceQuery() {
+    if (listening) {
+      try { recRef.current?.stop() } catch { /* ignore */ }
+      setListening(false)
+      return
+    }
+    type SpeechCtor = new () => {
+      lang: string
+      continuous: boolean
+      interimResults: boolean
+      onresult: ((ev: { results: ArrayLike<{ 0: { transcript: string } }> }) => void) | null
+      onerror: (() => void) | null
+      onend: (() => void) | null
+      start: () => void
+      stop: () => void
+    }
+    const w = window as unknown as { SpeechRecognition?: SpeechCtor; webkitSpeechRecognition?: SpeechCtor }
+    const Ctor = w.SpeechRecognition ?? w.webkitSpeechRecognition
+    if (!Ctor) {
+      onNotify('متصفحك لا يدعم الإملاء المباشر؛ اكتب سؤالك وسيُنفّذ فوراً دون نت.')
+      return
+    }
+    try {
+      const rec = new Ctor()
+      rec.lang = 'ar-SA'
+      rec.continuous = false
+      rec.interimResults = false
+      rec.onresult = (ev) => {
+        const text = ev.results?.[0]?.[0]?.transcript?.trim() ?? ''
+        if (text) submitQueryText(text)
+      }
+      rec.onerror = () => {
+        setListening(false)
+        onNotify('تعذر التقاط الصوت؛ جرّب التحدث مجدداً أو اكتب السؤال.')
+      }
+      rec.onend = () => {
+        setListening(false)
+        recRef.current = null
+      }
+      recRef.current = rec
+      setListening(true)
+      rec.start()
+    } catch {
+      setListening(false)
+    }
   }
 
   function handleQuickStatement() {
@@ -779,6 +828,19 @@ export function AssistantPage({
           ))}
         </div>
         <div className="assistant-input-row">
+          <button
+            type="button"
+            onClick={toggleVoiceQuery}
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border-0 cursor-pointer"
+            style={{
+              background: listening ? 'var(--color-brand)' : 'var(--color-brand-soft)',
+              color: listening ? '#ffffff' : 'var(--color-brand)',
+            }}
+            aria-label={listening ? 'إيقاف الصوت' : 'اسأل بالصوت'}
+            title="اسأل بالصوت"
+          >
+            {listening ? <MicOff size={18} /> : <Mic size={18} />}
+          </button>
           <input
             className="form-input"
             value={query}

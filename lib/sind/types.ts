@@ -1,4 +1,5 @@
 export type ThemeMode = 'light' | 'dark'
+export type AccountType = 'personal' | 'business'
 export type DebtDirection = 'receivable' | 'payable'
 export type FinancialAccountType = 'cash' | 'box' | 'bank' | 'wallet'
 export type TransactionKind =
@@ -328,6 +329,8 @@ export type PersistedVaultData = Omit<VaultData, 'version' | 'settings' | 'accou
 export interface AccountRecord {
   id: string
   usernameTag: string
+  accountType?: AccountType
+  displayLabel?: string
   salt: string
   verifierIv: string
   verifierCiphertext: string
@@ -344,6 +347,7 @@ export interface EncryptedVaultRecord {
 
 export interface AccountSession {
   accountId: string
+  accountType?: 'personal'
   displayName: string
   username: string
   key: CryptoKey
@@ -354,6 +358,7 @@ export interface AccountSession {
 export interface BackupPayload {
   format: 'sand-backup'
   version: 1
+  accountType?: 'personal'
   createdAt: string
   username: string
   displayName: string

@@ -1,17 +1,28 @@
 'use client'
 
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { ArrowLeft, Check, Eye, EyeOff, KeyRound, LockKeyhole, Moon, ShieldCheck, Sun, UserRound, WifiOff } from 'lucide-react'
-import { readBackupFile, restoreBackupAsAccount } from '@/lib/sind/accounts'
+import { ArrowLeft, Building2, Check, ChevronLeft, Eye, EyeOff, KeyRound, LockKeyhole, Moon, Plus, ShieldCheck, Store, Sun, UserRound, WifiOff } from 'lucide-react'
+import { restoreBackupAsAccount } from '@/lib/sind/accounts'
+import {
+  isBusinessBackupPayload,
+  readAnyBackupFile,
+  restoreBusinessBackupAsAccount,
+  signInAnyAccount,
+  type AnyAccountSession,
+  type AnyBackupPayload,
+} from '@/lib/sind/business-accounts'
 import { hasAnyLocalAccount } from '@/lib/sind/database'
-import type { AccountSession, BackupPayload } from '@/lib/sind/types'
+import type { AccountType } from '@/lib/sind/types'
+import { BusinessWizard } from './business/business-wizard'
 import { Button, Field } from './ui'
 
 const AUTH_THEME_KEY = 'sind-ui-theme-pref'
 const SIND_LOGO_WHITE = '/assets/optimized/sanad-logo-white-navy.webp'
 
-export function AuthScreen({ onAuthenticated }: { onAuthenticated: (session: AccountSession) => void | Promise<void> }) {
+export function AuthScreen({ onAuthenticated }: { onAuthenticated: (session: AnyAccountSession) => void | Promise<void> }) {
   const [mode, setMode] = useState<'login' | 'register' | 'restore'>('login')
+  const [accountType, setAccountType] = useState<AccountType>('personal')
+  const [wizardOpen, setWizardOpen] = useState(false)
   const [hasAccounts, setHasAccounts] = useState<boolean | null>(null)
   const [themePref, setThemePref] = useState<'light' | 'dark'>('light')
   const [displayName, setDisplayName] = useState('')
@@ -20,7 +31,7 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: (session: Acc
   const [confirmPassword, setConfirmPassword] = useState('')
   const [backupPassword, setBackupPassword] = useState('')
   const [backupFile, setBackupFile] = useState<File | null>(null)
-  const [backupPreview, setBackupPreview] = useState<BackupPayload | null>(null)
+  const [backupPreview, setBackupPreview] = useState<AnyBackupPayload | null>(null)
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -80,19 +91,26 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: (session: Acc
       if (mode === 'restore') {
         if (!backupFile) throw new Error('اختر ملف النسخة الاحتياطية أولاً.')
         if (!backupPreview) {
-          const preview = await readBackupFile(backupFile, backupPassword)
+          const preview = await readAnyBackupFile(backupFile, backupPassword)
           setBackupPreview(preview)
           setUsername(preview.username)
           setDisplayName(preview.displayName)
           setBusy(false)
           return
         }
-        const session = await restoreBackupAsAccount(backupPreview, password)
+        const session = isBusinessBackupPayload(backupPreview)
+          ? await restoreBusinessBackupAsAccount(backupPreview, password)
+          : await restoreBackupAsAccount(backupPreview, password)
         await onAuthenticated(session)
         return
       }
 
       if (mode === 'register') {
+        if (accountType === 'business') {
+          setBusy(false)
+          setWizardOpen(true)
+          return
+        }
         if (password.length < 8) throw new Error('يجب أن تكون كلمة المرور 8 أحرف على الأقل.')
         if (password !== confirmPassword) throw new Error('تأكيد كلمة المرور غير متطابق.')
         const { createLocalAccount } = await import('@/lib/sind/accounts')
@@ -101,8 +119,7 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: (session: Acc
         return
       }
 
-      const { signInLocalAccount } = await import('@/lib/sind/accounts')
-      const session = await signInLocalAccount(username, password)
+      const session = await signInAnyAccount(username, password)
       await onAuthenticated(session)
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'حدث خطأ غير متوقع. حاول مجدداً.')
@@ -120,6 +137,20 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: (session: Acc
   }
 
   const isRestorePreview = mode === 'restore' && backupPreview !== null
+
+  if (wizardOpen) {
+    return (
+      <BusinessWizard
+        theme={themePref}
+        accentTheme="rose"
+        onCancel={() => setWizardOpen(false)}
+        onCreated={async (session) => {
+          setWizardOpen(false)
+          await onAuthenticated(session)
+        }}
+      />
+    )
+  }
 
   return (
     <main className={`auth-page ${themePref === 'dark' ? 'theme-dark' : ''}`} dir="rtl">
@@ -219,19 +250,74 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: (session: Acc
               </button>
             </div>
 
+            {mode === 'register' && (
+              <div className="grid grid-cols-2 gap-2 mb-4" role="group" aria-label="نوع الحساب">
+                <button
+                  type="button"
+                  onClick={() => { setAccountType('personal'); setError('') }}
+                  className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border text-sm font-bold transition-colors cursor-pointer"
+                  style={{
+                    borderColor: accountType === 'personal' ? 'var(--color-brand)' : 'var(--border)',
+                    background: accountType === 'personal' ? 'var(--color-brand-soft)' : 'var(--surface-soft)',
+                    color: accountType === 'personal' ? 'var(--color-brand)' : 'var(--ink)',
+                  }}
+                >
+                  <UserRound size={16} />
+                  <span>شخصي</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setAccountType('business'); setError('') }}
+                  className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border text-sm font-bold transition-colors cursor-pointer"
+                  style={{
+                    borderColor: accountType === 'business' ? 'var(--color-brand)' : 'var(--border)',
+                    background: accountType === 'business' ? 'var(--color-brand-soft)' : 'var(--surface-soft)',
+                    color: accountType === 'business' ? 'var(--color-brand)' : 'var(--ink)',
+                  }}
+                >
+                  <Building2 size={16} />
+                  <span>تجاري</span>
+                </button>
+              </div>
+            )}
+
           {mode === 'restore' && isRestorePreview && (
             <div className="backup-preview-card" role="status">
               <span className="preview-icon"><ShieldCheck size={18} /></span>
               <div>
-                <strong>تم التحقق من سلامة النسخة</strong>
+                <strong>
+                  تم التحقق من سلامة النسخة · {isBusinessBackupPayload(backupPreview) ? 'حساب تجاري' : 'حساب شخصي'}
+                </strong>
                 <p>{backupPreview.displayName} · @{backupPreview.username}</p>
                 <span>
-                  {backupPreview.data.accounts.length} حسابات · {backupPreview.data.people.length} أشخاص · {backupPreview.data.debts.length} ديون · {backupPreview.data.transactions.length} حركات
+                  {isBusinessBackupPayload(backupPreview)
+                    ? `${backupPreview.data.warehouses.length} مستودع · ${backupPreview.data.cashboxes.length} صندوق · ${backupPreview.data.currencies.length} عملة`
+                    : `${backupPreview.data.accounts.length} حسابات · ${backupPreview.data.people.length} أشخاص · ${backupPreview.data.debts.length} ديون · ${backupPreview.data.transactions.length} حركات`}
                 </span>
               </div>
             </div>
           )}
 
+          {mode === 'register' && accountType === 'business' ? (
+            <div className="form-stack">
+              <div
+                className="rounded-2xl border p-4 text-sm flex flex-col gap-2"
+                style={{ borderColor: 'var(--border)', background: 'var(--surface-soft)' }}
+              >
+                <div className="flex items-center gap-2 font-extrabold" style={{ color: 'var(--ink)' }}>
+                  <Store size={18} style={{ color: 'var(--color-brand)' }} />
+                  <span>حساب تجاري معزول في 3 خطوات</span>
+                </div>
+                <p className="m-0 text-xs leading-relaxed" style={{ color: 'var(--muted)' }}>
+                  نجهّز لك المستودع والصندوق وفئات التسعير الثلاث تلقائياً مع خزنة ومفتاح تشفير مستقلين تماماً عن حساباتك الشخصية — وبنفس التصميم البسيط والواضح.
+                </p>
+              </div>
+              <Button type="button" onClick={() => setWizardOpen(true)} className="auth-submit">
+                بدء إنشاء الحساب التجاري
+                <ArrowLeft size={18} />
+              </Button>
+            </div>
+          ) : (
           <form className="auth-form" onSubmit={submit}>
             {mode === 'register' && (
               <Field label="الاسم الكامل">
@@ -338,11 +424,103 @@ export function AuthScreen({ onAuthenticated }: { onAuthenticated: (session: Acc
               {!busy && <ArrowLeft size={18} />}
             </Button>
           </form>
+          )}
 
             <p className="auth-private-note">
               <LockKeyhole size={14} /> بياناتك تبقى محلية ومشفّرة بالكامل على هذا الجهاز ولا تُرفع لأي خادم.
             </p>
           </div>
+
+          {mode === 'login' && (
+            <div className="mt-4 flex flex-col gap-2.5" aria-label="اختر نوع الحساب">
+              <h3 className="m-0 text-center text-sm font-extrabold" style={{ color: 'var(--ink)' }}>
+                اختر نوع الحساب
+              </h3>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setAccountType('personal')
+                  setError('')
+                  const input = document.querySelector<HTMLInputElement>('input[autocomplete="username"]')
+                  input?.focus()
+                }}
+                className="flex w-full items-center gap-3 rounded-2xl border px-3.5 py-3 text-right transition-colors cursor-pointer"
+                style={{
+                  background: 'var(--surface)',
+                  borderColor: accountType === 'personal' ? '#2563eb' : 'var(--border)',
+                  boxShadow: '0 3px 10px rgba(15, 23, 42, .035)',
+                }}
+              >
+                <span
+                  className="grid h-11 w-11 shrink-0 place-items-center rounded-full"
+                  style={{ background: 'rgba(37, 99, 235, 0.12)', color: '#2563eb' }}
+                >
+                  <UserRound size={22} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <strong className="block text-sm font-extrabold" style={{ color: 'var(--ink)' }}>الحساب الشخصي</strong>
+                  <span className="block text-xs" style={{ color: 'var(--muted)' }}>إدارة أموالك وحساباتك وديونك</span>
+                </span>
+                <ChevronLeft size={18} style={{ color: 'var(--muted)', flexShrink: 0 }} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setAccountType('business')
+                  setError('')
+                  const input = document.querySelector<HTMLInputElement>('input[autocomplete="username"]')
+                  input?.focus()
+                }}
+                className="flex w-full items-center gap-3 rounded-2xl border px-3.5 py-3 text-right transition-colors cursor-pointer"
+                style={{
+                  background: 'var(--surface)',
+                  borderColor: accountType === 'business' ? 'var(--color-brand)' : 'var(--border)',
+                  boxShadow: '0 3px 10px rgba(15, 23, 42, .035)',
+                }}
+              >
+                <span
+                  className="grid h-11 w-11 shrink-0 place-items-center rounded-full"
+                  style={{ background: 'var(--color-brand-soft)', color: 'var(--color-brand)' }}
+                >
+                  <Store size={22} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <strong className="block text-sm font-extrabold" style={{ color: 'var(--ink)' }}>الحساب التجاري</strong>
+                  <span className="block text-xs" style={{ color: 'var(--muted)' }}>إدارة المبيعات والمشتريات والمخازن</span>
+                </span>
+                <ChevronLeft size={18} style={{ color: 'var(--muted)', flexShrink: 0 }} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setAccountType('business')
+                  setError('')
+                  setWizardOpen(true)
+                }}
+                className="flex w-full items-center gap-3 rounded-2xl border px-3.5 py-3 text-right transition-colors cursor-pointer"
+                style={{
+                  background: 'var(--surface)',
+                  borderColor: 'var(--border)',
+                  boxShadow: '0 3px 10px rgba(15, 23, 42, .035)',
+                }}
+              >
+                <span
+                  className="grid h-11 w-11 shrink-0 place-items-center rounded-full"
+                  style={{ background: '#059669', color: '#ffffff' }}
+                >
+                  <Plus size={22} strokeWidth={2.6} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <strong className="block text-sm font-extrabold" style={{ color: 'var(--ink)' }}>إنشاء حساب تجاري</strong>
+                  <span className="block text-xs" style={{ color: 'var(--muted)' }}>إعداد منشأتك وبدء الاستخدام</span>
+                </span>
+                <ChevronLeft size={18} style={{ color: 'var(--muted)', flexShrink: 0 }} />
+              </button>
+            </div>
+          )}
         </div>
       </section>
     </main>
